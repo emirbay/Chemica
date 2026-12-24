@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chemica structure editor</title>
+  <link rel="stylesheet" href="engine/editor.css">
+  <style>
+    html, body { margin: 0; height: 100%; }
+    #chemica-root { height: 100%; display: grid; overflow: hidden;
+      grid-template: "n n n" auto "w c e" minmax(0, 1fr) "m m m" auto "s s s" auto / auto minmax(0, 1fr) auto; }
+    #chemica-editor { grid-area: c; min-width: 0; min-height: 0; position: relative; }
+    .Ketcher-root [data-testid="canvas"], .Ketcher-root .cliparea { background-color: var(--chemica-canvas, #fff); }
+    .chemica-notice { grid-area: m; padding: 6px 12px; font: 13px/1.4 system-ui, sans-serif; color: #5c3d00; background: #fff4d6; border-top: 1px solid #e0b84c; }
+    .chemica-bar { display: flex; gap: 4px; padding: 4px; background: #fff; }
+    .chemica-bar-north { grid-area: n; border-bottom: 1px solid #cad3dd; }
+    .chemica-bar-south { grid-area: s; border-top: 1px solid #cad3dd; }
+    .chemica-bar-west { grid-area: w; border-right: 1px solid #cad3dd; }
+    .chemica-bar-east { grid-area: e; border-left: 1px solid #cad3dd; }
+    .chemica-bar-west, .chemica-bar-east { flex-direction: column; }
+    .chemica-bar button { min-width: 28px; min-height: 28px; padding: 2px 8px; font: 12px/1.4 system-ui, sans-serif;
+      color: #333; background: #fff; border: 1px solid #cad3dd; border-radius: 4px; cursor: pointer; }
+    .chemica-bar button:hover { background: #eef2f5; }
+    .chemica-bar img { display: block; max-width: 24px; max-height: 24px; }
+  </style>
+  <script src="js/origin.js"></script>
+</head>
+<body>
+  <div id="chemica-root"><div id="chemica-editor"></div></div>
+  <script type="module" src="engine/editor.js"></script>
+</body>
+</html>

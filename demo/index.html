@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chemica v1.0.0</title>
+<!-- The only include a page needs -->
+<script src="../dist/chemica.js"></script>
+<style>
+  body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: #1f2933; background: #f4f6f8; }
+  main { max-width: 1240px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 320px; }
+  h1 { grid-column: 1 / -1; font-size: 20px; margin: 0; }
+  #sketch { height: 640px; background: #fff; border: 1px solid #cbd2d9; }
+  aside { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  textarea { flex: 1; min-height: 260px; font: 12px/1.45 ui-monospace, monospace; padding: 8px; border: 1px solid #cbd2d9; resize: vertical; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button, select { font: inherit; padding: 6px 12px; border: 1px solid #9aa5b1; border-radius: 4px; background: #fff; cursor: pointer; }
+  button:hover { background: #e4e7eb; }
+  #msg { min-height: 21px; margin: 0; } #msg.bad { color: #b42318; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chemica v1.0.0</h1>
+  <div id="sketch"></div>
+  <aside>
+    <div class="row">
+      <select id="example" aria-label="Load an example">
+        <option value="">Load an example</option>
+        <option value="CC(=O)Oc1ccccc1C(=O)O">Aspirin</option>
+        <option value="C[C@H](O)C(=O)O">L-Lactic acid</option>
+        <option value="CC(=O)[O-].[Na+]">Sodium acetate</option>
+        <option value="CC(=O)O.OCC>[H+]>CC(=O)OCC.O">Esterification</option>
+      </select>
+      <select id="format" aria-label="Format"></select>
+    </div>
+    <div class="row"><button id="get">Get structure</button><button id="set">Set structure</button><button id="clear">Clear</button></div>
+    <textarea id="text" spellcheck="false" aria-label="Structure text"></textarea>
+    <p id="msg" role="status">Loading editor</p>
+  </aside>
+</main>
+<script>
+  // Same calls as with Marvin JS; ChemaxonMarvinJs.createEditor('sketch') works too.
+  const $ = (id) => document.getElementById(id);
+  const say = (text, bad) => { $('msg').textContent = text; $('msg').className = bad ? 'bad' : ''; };
+  Chemica.createEditor('sketch').then(async (editor) => {
+    const run = (fn, done) => async () => {
+      try { await fn(); say(done); } catch (e) { say(e.message, true); }
+    };
+    const { exportFormats } = await editor.getSupportedFormats();
+    $('format').replaceChildren(...exportFormats.filter((f) => !/png|jpeg/.test(f)).map((f) => new Option(f, f, f === 'mrv', f === 'mrv')));
+    $('get').onclick = run(async () => { $('text').value = await editor.exportStructure($('format').value); }, 'Exported');
+    $('set').onclick = run(() => editor.importStructure(null, $('text').value), 'Loaded');
+    $('clear').onclick = run(() => editor.clear(), 'Cleared');
+    $('example').onchange = run(() => editor.importStructure('smiles', $('example').value), 'Loaded');
+    editor.on('molchange', () => say('Drawing changed'));
+    await editor.importStructure('smiles', 'CC(=O)Oc1ccccc1C(=O)O');
+    say('Ready');
+  }).catch((e) => say(e.message, true));
+</script>
+</body>
+</html>

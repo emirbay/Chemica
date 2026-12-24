@@ -1,0 +1,57 @@
+"""Runs the plug-in page code against a small stand-in for the APEX JavaScript API.
+It does NOT test the import into APEX. usage: python3 apex_plugin/test/test.py"""
+import os, sys
+here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(os.path.dirname(here))
+sys.path.insert(0, os.path.join(root, 'test'))
+from server import serve
+from playwright.sync_api import sync_playwright
+from html import escape
+serve(8160, root)
+bad = n = 0
+def check(name, ok, info=''):
+    global bad, n
+    n += 1; bad += not ok
+    print(('ok    ' if ok else 'FAIL  ') + name + ('' if ok else '   ' + str(info)[:300]))
+STUB = """window.items={};window.shownErrors=[];window.changes=0;
+window.apex={env:{APP_FILES:'/'},message:{clearErrors:()=>{},showErrors:e=>shownErrors.push(...e)},
+ item:Object.assign(n=>items[n]||{setValue:v=>document.getElementById(n).value=v,getValue:()=>document.getElementById(n).value},{create:(n,o)=>items[n]=o}),
+ jQuery:e=>({trigger:(t,d)=>{e.dispatchEvent(new CustomEvent(t,{bubbles:true,detail:d}))}})};
+document.addEventListener('change',()=>changes++);"""
+tpl = open(os.path.join(here, '../src/image-template.html')).read()
+def pic(s, w=200, h=140, base='#APP_FILES#dist/'):
+    return tpl.replace('#STRUCTURE!ATTR#', escape(s, True)).replace('#WIDTH!ATTR#', str(w)).replace('#HEIGHT!ATTR#', str(h)).replace('#BASE_URL!ATTR#', base)
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    def page(value='', fmt='mol', extra='', base='/dist/'):
+        pg = b.new_page(viewport={'width': 1000, 'height': 800}); pg.goto('http://127.0.0.1:8160/test/other.html')
+        pg.set_content(f'<input id="P1_SMILES"><textarea id="P1_S" style="display:none">\n{escape(value)}</textarea><div id="P1_S_EDITOR" style="height:500px"></div><div id="rep">{extra}</div>')
+        pg.evaluate(STUB); pg.add_script_tag(url='http://127.0.0.1:8160/apex_plugin/src/chemica-apex.js')
+        pg.evaluate("([f,b])=>chemicaApex.initItem('P1_S',{base:b,smilesItem:'P1_SMILES',format:f})", [fmt, base]); return pg
+    V = "()=>apex.item('P1_S').getValue()"
+    pg = page(); pg.evaluate("()=>chemicaApex.editor('P1_S')"); pg.wait_for_timeout(300)
+    check('empty item stays empty and unchanged', pg.evaluate(V) == '' and pg.evaluate('changes') == 0)
+    fr = pg.frame_locator('#P1_S_EDITOR iframe'); fr.get_by_test_id('template-0').first.click(); bx = pg.locator('#P1_S_EDITOR').bounding_box(); pg.mouse.click(bx['x'] + 450, bx['y'] + 230)
+    check('submit is held while the drawing is processed', pg.evaluate("()=>new Promise(r=>{let i=0;const t=setInterval(()=>{if(!items.P1_S.getValidity().valid){clearInterval(t);r(true)}if(++i>400){clearInterval(t);r(false)}},1);apex.item('P1_S').setValue('CCO')})"))
+    pg.wait_for_timeout(600); fr.get_by_test_id('template-0').first.click(); pg.mouse.click(bx['x'] + 700, bx['y'] + 230); pg.wait_for_timeout(600)
+    v = pg.evaluate(V); mol = v; check('drawing is written to the item as MOL', 'V2000' in v and v.startswith('\n'), v[:80])
+    s = pg.evaluate("()=>P1_SMILES.value"); check('SMILES item follows', 'CCO' in s or 'OCC' in s or 'C(O)C' in s, s); check('change event fires, valid again', pg.evaluate('changes') >= 1 and pg.evaluate('items.P1_S.getValidity().valid'))
+    pg.evaluate("async()=>(await chemicaApex.editor('P1_S')).clear()"); pg.wait_for_timeout(400); check('clearing the drawing empties the item', pg.evaluate(V) == '', pg.evaluate(V)[:60])
+    pg.evaluate("()=>apex.item('P1_S').setValue('c1ccccc1')"); pg.wait_for_timeout(500); check('setValue loads without marking a change', pg.evaluate(V) == 'c1ccccc1' and pg.evaluate("async()=>!(await (await chemicaApex.editor('P1_S')).isEmpty())"), pg.evaluate(V)[:60]); pg.close()
+    pg = page(mol); pg.evaluate("()=>chemicaApex.editor('P1_S')"); pg.wait_for_timeout(400); check('stored MOL opens, blank first line kept, not dirty', pg.evaluate(V) == mol and pg.evaluate('changes') == 0 and not pg.evaluate("async()=>(await chemicaApex.editor('P1_S')).isEmpty()")); pg.close()
+    pg = page('c1ccccc1', 'mol:V3'); pg.evaluate("()=>{P1_SMILES.value='old';chemicaApex.editor('P1_S')}")
+    r = pg.evaluate("async()=>{const o=[],i=apex.item('P1_S'),w=()=>new Promise(r=>setTimeout(r,500));await chemicaApex.editor('P1_S');o.push(P1_SMILES.value);i.setValue('CCN');o.push(P1_SMILES.value,i.getValidity===undefined?0:items.P1_S.getValidity().valid);await w();o.push(P1_SMILES.value,items.P1_S.getValidity().valid);i.setValue('C1((');await w();o.push(P1_SMILES.value);i.setValue('CCC');i.setValue('CCO');await w();o.push(P1_SMILES.value);i.setValue('');await w();o.push(P1_SMILES.value);i.setValue('C[C@@H](O)C(=O)O |&1:1|');await w();o.push(P1_SMILES.value);return o}")
+    check('SMILES item: untouched on page load', r[0] == 'old', r); check('SMILES item: follows setValue, never stale', r[1:3] == ['', False] and r[3] in ('CCN', 'NCC', 'C(N)C') and r[4], r); check('SMILES item: emptied for unreadable and empty values', r[5] == '' and r[7] == '', r); check('SMILES item: last of two quick values wins', r[6] in ('CCO', 'OCC', 'C(O)C'), r); check('SMILES item: racemic kept as CXSMILES', '&1' in r[8], r); pg.close()
+    pg = page(); r = pg.evaluate("async()=>{apex.item('P1_S').setValue('CCO');const v=items.P1_S.getValidity().valid;await chemicaApex.editor('P1_S');await new Promise(r=>setTimeout(r,300));return [v,P1_SMILES.value,items.P1_S.getValidity().valid]}"); check('setValue before the editor is ready', r[0] is False and r[1] in ('CCO', 'OCC', 'C(O)C') and r[2], r); pg.close()
+    for fmt, blocked in (('mol', True), ('smiles', True), ('mol:V3', False), ('mrv', False)):
+        pg = page('CCO', fmt); r = pg.evaluate("async()=>{const e=await chemicaApex.editor('P1_S');const w=()=>new Promise(r=>setTimeout(r,400));await e.importStructure('cxsmiles','C[C@@H](O)C(=O)O |&1:1|');await w();const o=[items.P1_S.getValidity().valid,P1_S.value,shownErrors.length];await e.importStructure('smiles','CCN');await w();return [...o,items.P1_S.getValidity().valid,P1_SMILES.value]}")
+        check(f'racemic drawing in {fmt}: ' + ('not saved, reported' if blocked else 'saved'), r[0] is (not blocked) and (r[1] == 'CCO') is blocked and (r[2] == 1) is blocked and r[3] and r[4] in ('CCN', 'NCC', 'C(N)C'), r); pg.close()
+    pg = page('C1CC(('); pg.evaluate("()=>chemicaApex.editor('P1_S')"); pg.wait_for_timeout(400); check('unreadable value is reported and kept', pg.evaluate(V) == 'C1CC((' and len(pg.evaluate('shownErrors')) == 1, pg.evaluate('shownErrors')); pg.close()
+    pg = page(base='/nowhere/'); pg.wait_for_timeout(800); check('wrong folder shows a clear message', 'Chemica Folder URL' in pg.inner_text('#P1_S_EDITOR'), pg.inner_text('#P1_S_EDITOR')); pg.close()
+    pg = page(extra=pic('CCO') + pic(mol) + pic('C1CC((') + pic('') + ''.join(f'<p style="height:200px">{pic("C" * i)}</p>' for i in range(1, 30)))
+    pg.wait_for_function("document.querySelectorAll('.chemica-image img').length>=2", timeout=20000); pg.wait_for_timeout(500)
+    r = pg.evaluate("()=>{const e=[...document.querySelectorAll('.chemica-image')];return [!!e[0].querySelector('img'),!!e[1].querySelector('img'),e[2].textContent,e[3].innerHTML,e.filter(x=>x.querySelector('img')).length]}")
+    check('pictures from SMILES and MOL', r[0] and r[1], r); check('bad and empty values', r[2] == 'Structure cannot be drawn' and r[3] == '', r); check('off-screen pictures wait', r[4] < 25, r)
+    pg.evaluate("([h])=>{rep.innerHTML=h;scrollTo(0,0)}", [pic('BrCCBr') + pic('<img src=x onerror=window.hacked=1>')]); pg.wait_for_timeout(700); check('refreshed report is drawn', pg.evaluate("()=>document.querySelectorAll('#rep img[alt*=BrCCBr]').length") == 1); check('markup in data is never run', pg.evaluate('window.hacked') is None)
+    pg.evaluate("()=>{document.querySelector('.chemica-image').dataset.structure='CCN'}"); pg.wait_for_timeout(500); check('changed value is redrawn', pg.evaluate("()=>document.querySelectorAll('#rep img[alt$=CCN]').length") == 1)
+    b.close()
+print(f'{n - bad}/{n} passed'); sys.exit(1 if bad else 0)

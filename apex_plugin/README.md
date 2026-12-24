@@ -1,0 +1,53 @@
+# Chemica plug-ins for Oracle APEX
+
+For APEX 24.1 or later.
+
+| File | Adds |
+| --- | --- |
+| `item_type_plugin_chemica_structure_editor.sql` | Page item **Chemica Structure Editor**: draw, edit and save a structure |
+| `template_component_plugin_chemica_structure_image.sql` | Template component **Chemica Structure Image**: pictures in reports |
+
+Status: the files were checked with a PL/SQL grammar and against real APEX exports, and the page code was tested in a browser with a stand-in for APEX. **They have not yet been imported into a real APEX instance.** Import them into a test application first.
+
+## Install
+
+1. Copy the contents of `../dist` to your web server so that `/chemica/chemica.js` opens in the browser, on the same domain as APEX. The library is not inside the plug-ins because it is about 21 MB.
+2. In your application open **Shared Components > Plug-ins > Import** and import both files.
+3. If you used another folder, change **Chemica Folder URL**: for the editor in the plug-in's component settings, for the picture in its attributes. `#APP_FILES#chemica/` can be used if you upload the folder as static application files (untested).
+
+## Editor item
+
+Create a page item, set **Type** to *Chemica Structure Editor*, and use it like any other item.
+
+| Setting | Meaning |
+| --- | --- |
+| Storage Format | MOL V3000 (default), MOL V2000, MRV or SMILES. SMILES does not keep the layout. Values in any of the formats are opened |
+| SMILES Item | Optional item that receives the SMILES whenever the structure changes, by drawing or by `setValue()`. It is not touched when the page loads |
+| Editor Height (px) | 500 by default |
+
+- **Racemic (`&`) and either/or stereo:** MOL V2000 and SMILES cannot store it. With one of these as storage format, such a drawing is not saved: the user gets an error and the page cannot be submitted. MOL V3000 and MRV have no such limit. The SMILES item receives CXSMILES for these drawings, for example `C[C@H](O)CC |&1:1|`.
+- **CLOB columns:** edit the imported plug-in, tick **Session State Supports CLOB** under Standard Attributes, and save. Then set the item's **Session State > Data Type** to CLOB. Without this, values are limited to 32k (or 4k, depending on the database).
+- **Read only** shows a picture, and the value is not submitted.
+- The page cannot be submitted while a drawing is still being processed or cannot be saved. A stored value that cannot be opened is reported and left unchanged unless the user draws something new.
+- In JavaScript, `apex.item('P1_STRUCTURE').getValue()` and `.setValue('CCO')` work. For anything else: `chemicaApex.editor('P1_STRUCTURE').then((e) => e.exportStructure('png'))`.
+
+## Pictures in reports
+
+Set the report column's **Type** to *Chemica Structure Image* and choose the column under **Structure**. It accepts SMILES, MOL, RXN and MRV. Pictures are drawn when scrolled into view and again after a report refresh.
+
+Where a column cannot use a template component, use this HTML expression, on a page that has one of the two plug-ins:
+
+```html
+<span class="chemica-image" data-structure="#SMILES!ATTR#" data-width="200" data-height="140" data-base="/chemica/"></span>
+```
+
+## If an import fails
+
+Create the plug-in by hand under **Plug-ins > Create > From Scratch**:
+
+- **Editor:** type *Item*, PL/SQL code from `src/render.plsql`, render procedure `render`, file `src/chemica-apex.js`, file URL `#PLUGIN_FILES#chemica-apex.js`. Attributes: application 1 = Folder URL; component 1 = Storage Format (`mol:V3` as default, `mol`, `mrv`, `smiles`), 2 = SMILES Item, 3 = Editor Height.
+- **Picture:** type *Template Component*, partial template from `src/image-template.html`, the same JavaScript file. Attributes: `STRUCTURE`, `WIDTH`, `HEIGHT`, `BASE_URL`.
+
+## Change and rebuild
+
+Edit the files in `src`, then run `npm run build:apex`. Test the page code with `python3 apex_plugin/test/test.py`.

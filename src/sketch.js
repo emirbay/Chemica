@@ -1,0 +1,545 @@
+/*
+ * The editor object handed to host pages. Method names, arguments, promise
+ * behaviour and events follow the published Marvin JS API reference.
+ */
+import { prepareStructToRender, Vec2 } from 'ketcher-core';
+import { checkMdl } from './validate.js';
+import { isMrv, parseMrv, toMrv, ConversionError } from './mrv.js';
+import { needsOwnReader } from './service.js';
+import { svgToRaster, prepareSvg } from './image.js';
+
+const EXPORTS = {
+  mol: 'mol', 'mol:v2': 'mol', 'mol:v3': 'mol3', molv3: 'mol3', molv3000: 'mol3',
+  rxn: 'rxn', 'rxn:v3': 'rxn3', rxnv3000: 'rxn3',
+  mrv: 'mrv', smiles: 'smiles', cxsmiles: 'cxsmiles', smarts: 'smarts',
+  inchi: 'inchi', inchikey: 'inchikey', cml: 'cml', cdxml: 'cdxml', cdx: 'cdx',
+  sdf: 'sdf', rdf: 'rdf', ket: 'ket',
+  png: 'png', jpeg: 'jpeg', jpg: 'jpeg', svg: 'svg',
+  'image/png': 'png', 'image/jpeg': 'jpeg', 'image/svg': 'svg', 'image/svg+xml': 'svg',
+};
+const IMPORTS = ['mol', 'mrv', 'rxn', 'smiles', 'cxsmiles', 'smarts', 'inchi', 'cml', 'cdxml', 'cdx', 'sdf', 'rdf', 'ket'];
+const EVENTS = ['molchange', 'selectionchange', 'undo', 'redo'];
+
+export const DEFAULT_DISPLAY = {
+  carbonLabelVisible: false,
+  chiralFlagVisible: true,
+  atomIndicesVisible: false,
+  atomMapsVisible: true,
+  cpkColoring: true,
+  valenceErrorVisible: true,
+  lonePairsVisible: false,
+  displayMode: 'WIREFRAME',
+  implicitHydrogen: 'TERMINAL_AND_HETERO',
+  backgroundColor: '#ffffff',
+  circledsign: false,
+  fogEffect3D: true,
+  mdlExportDisabled: false,
+};
+const HYDROGENS = { TERMINAL_AND_HETERO: 'Terminal and Hetero', ALL: 'all', OFF: 'off', HETERO: 'Hetero' };
+/** Accepted and remembered, but the drawing engine has no equivalent. */
+const NO_EFFECT = ['atomMapsVisible', 'lonePairsVisible', 'displayMode', 'circledsign', 'fogEffect3D', 'mdlExportDisabled',
+  'toolbars', 'defaultTool', 'copyasmrv', 'lonepaircalculationenabled', 'disableContextMenu', 'multiplesgroup'];
+
+const warnOnce = (() => {
+  const seen = new Set();
+  return (m) => {
+    if (!seen.has(m)) {
+      seen.add(m);
+      console.warn(`[Chemica] ${m}`);
+    }
+  };
+})();
+
+const isBlank = (s) => typeof s !== 'string' || !s.trim();
+/** What an empty canvas looks like in the formats the engine reads itself. */
+const isEmptyFile = (s) =>
+  /^\s*(<\?xml[^>]*>\s*)?<cml[^>]*>\s*(<molecule[^>]*\/>\s*)?<\/cml>\s*$/.test(s) ||
+  (/^\s*(<\?xml[^>]*>\s*)?(<!DOCTYPE CDXML[^>]*>\s*)?<CDXML\b/.test(s) && /<\/CDXML>\s*$/.test(s) && !/<(fragment|n|b|group|page>\s*<(?!\/page))\b/.test(s)) ||
+  isEmptyKet(s);
+function isEmptyKet(s) {
+  if (!s.trimStart().startsWith('{')) return false;
+  try {
+    return JSON.parse(s).root.nodes.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Formats that cannot say "racemic" (&) or "one of two enantiomers" (or). */
+const FLAT_STEREO = { mol: 'MOL V2000', rxn: 'RXN V2000', smiles: 'SMILES', smarts: 'SMARTS', sdf: 'SDF', rdf: 'RDF', cml: 'CML', inchi: 'InChI', inchikey: 'InChIKey' };
+const KEEPS_STEREO = { mol: 'mol:V3', rxn: 'rxn:V3', smiles: 'cxsmiles' };
+
+export class Sketch {
+  #k;
+  #provider;
+  #bars;
+  #display = { ...DEFAULT_DISPLAY };
+  #listeners = Object.fromEntries(EVENTS.map((e) => [e, new Set()]));
+  #importListeners = new Set();
+  #tail = Promise.resolve();
+  #busy = 0;
+  #changePending = false;
+  /** Raised by clear(): work started before that must not reach the drawing. */
+  #epoch = 0;
+
+  constructor(ketcher, provider, bars) {
+    this.#k = ketcher;
+    this.#provider = provider;
+    this.#bars = bars;
+    const { editor } = ketcher;
+    // Marvin JS treats drawn wedges as absolute unless told otherwise.
+    editor.options({ ignoreChiralFlag: true });
+    ketcher.changeEvent.add(() => this.#changed());
+    editor.event.selectionChange.add(() => this.#emit('selectionchange'));
+    for (const name of ['undo', 'redo']) {
+      const original = editor[name].bind(editor);
+      editor[name] = () => {
+        original();
+        this.#emit(name);
+      };
+    }
+    provider.onWarnings = (list) => list.forEach((w) => console.warn(`[Chemica] ${w}`));
+  }
+
+  /* ---- events ---- */
+
+  #emit(name) {
+    for (const fn of [...this.#listeners[name]]) {
+      try {
+        fn();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  }
+
+  /** One drawing action can raise several engine events; report it once. */
+  #changed() {
+    this.#bars.notice(null); // it described the drawing before this change
+    if (this.#changePending) return;
+    this.#changePending = true;
+    setTimeout(() => {
+      this.#changePending = false;
+      this.#emit('molchange');
+    }, 0);
+  }
+
+  on(type, handler) {
+    if (!this.#listeners[type]) throw new Error(`Unknown event type "${type}". Known: ${EVENTS.join(', ')}`);
+    this.#listeners[type].add(handler);
+  }
+
+  off(type, handler) {
+    if (!this.#listeners[type]) return;
+    if (handler) this.#listeners[type].delete(handler);
+    else this.#listeners[type].clear();
+  }
+
+  addMolImportListener(fn) {
+    this.#importListeners.add(fn);
+  }
+
+  removeMolImportListener(fn) {
+    if (fn) this.#importListeners.delete(fn);
+    else this.#importListeners.clear();
+  }
+
+  /** Called by the page for structures the user pastes or drops. */
+  notifyUserImport(source) {
+    for (const fn of [...this.#importListeners]) {
+      try {
+        fn(source);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  }
+
+  /* ---- structure in / out ---- */
+
+  #queue(fn) {
+    const run = this.#tail.then(fn);
+    this.#tail = run.catch(() => {});
+    return run;
+  }
+
+  /** Engine calls report failure on an event bus and then resolve; turn that back into a rejection. */
+  async #strict(fn, what) {
+    let failed = false;
+    const onFail = () => {
+      failed = true;
+    };
+    this.#provider.lastError = null;
+    this.#k.eventBus.on('FAILURE', onFail);
+    try {
+      await fn();
+    } finally {
+      this.#k.eventBus.off('FAILURE', onFail);
+    }
+    if (failed) {
+      const reason = this.#provider.lastError?.message;
+      throw new Error(`${what}${reason ? `: ${reason}` : ''}`);
+    }
+  }
+
+  /** Rejects what cannot be read before the drawing is touched. */
+  #check(format, source) {
+    const f = format ? String(format).toLowerCase() : null;
+    if (f && !IMPORTS.includes(f.split(':')[0])) throw new Error(`Import format "${format}" is not supported`);
+    if (isMrv(source)) {
+      const { graph, reaction } = parseMrv(source);
+      return { empty: graph ? !graph.atoms.length : !(reaction.reactants.length + reaction.agents.length + reaction.products.length) };
+    }
+    if (f === 'mrv') throw new ConversionError('MRV: no MChemicalStruct element found');
+    const mdl = checkMdl(f, source);
+    return { empty: mdl.handled ? mdl.empty : isEmptyFile(source) };
+  }
+
+  /** Text the engine can load without losing meaning. */
+  #readable(source) {
+    return needsOwnReader(source) ? this.#provider.exclusive(() => this.#provider.toKet(source)) : source;
+  }
+
+  /** Reads text completely before anything is shown; an unexplained empty result is an error. */
+  async #parse(source) {
+    this.#provider.lastError = null;
+    let struct;
+    try {
+      struct = await prepareStructToRender(await this.#readable(source), this.#provider.service, this.#k);
+    } catch (e) {
+      throw new Error(`The structure could not be read: ${this.#provider.lastError?.message || e?.message || e}`, { cause: e });
+    }
+    if (struct.isBlank()) throw new Error('The structure could not be read: nothing was found in it');
+    struct.rescale();
+    return struct;
+  }
+
+  /** From here on nothing waits, so clear() cannot slip in between. */
+  #show(struct) {
+    const { editor } = this.#k;
+    this.#dropTool();
+    editor.struct(struct);
+    editor.zoomAccordingContent(struct);
+    editor.centerStruct();
+    editor.selection(null);
+  }
+
+  importStructure(format, source, _options) {
+    const epoch = this.#epoch;
+    return this.#queue(async () => {
+      if (epoch !== this.#epoch) return;
+      if (isBlank(source) || this.#check(format, source).empty) {
+        this.#wipe();
+        return;
+      }
+      const struct = await this.#parse(source);
+      if (epoch !== this.#epoch) return; // cleared meanwhile
+      this.#show(struct);
+      this.#changed();
+    });
+  }
+
+  pasteStructure(format, source, _options) {
+    const epoch = this.#epoch;
+    return this.#queue(async () => {
+      if (epoch !== this.#epoch || isBlank(source) || this.#check(format, source).empty) return;
+      const struct = await this.#parse(source);
+      if (epoch !== this.#epoch) return;
+      if (this.isEmpty()) this.#show(struct);
+      else {
+        this.#dropTool();
+        this.#addBeside(struct);
+      }
+      this.#changed();
+    });
+  }
+
+  /** Adds a structure to the right of the drawing, as one undoable step. */
+  #addBeside(added) {
+    const { editor } = this.#k;
+    const old = editor.struct().getCoordBoundingBox();
+    const box = added.getCoordBoundingBox();
+    const by = new Vec2(old.max.x + 2 - box.min.x, (old.min.y + old.max.y - box.min.y - box.max.y) / 2);
+    added.atoms.forEach((a) => { a.pp = a.pp.add(by); });
+    added.rxnPluses.forEach((o) => { o.pp = o.pp.add(by); });
+    added.rxnArrows.forEach((o) => { o.pos = o.pos.map((p) => p.add(by)); });
+    editor.struct(added.mergeInto(editor.struct().clone()));
+    editor.selection(null);
+  }
+
+  /** A half-finished paste or drag would otherwise act on the replaced drawing. */
+  #dropTool() {
+    this.#k.editor.tool('select', 'rectangle');
+  }
+
+  exportStructure(format, options) {
+    return this.#queue(() => this.#export(format, options || {}));
+  }
+
+  async #export(format, options) {
+    const f = EXPORTS[String(format || 'mrv').toLowerCase()];
+    if (!f) throw new Error(`Export format "${format}" is not supported`);
+    if (options.extra) warnOnce('exportStructure option "extra" is not supported and was ignored.');
+    if (options.hasUID) warnOnce('exportStructure option "hasUID" is not supported and was ignored.');
+    const k = this.#k;
+    const rxn = k.containsReaction();
+    const losses = this.getExportWarnings(format);
+    losses.forEach((w) => console.warn(`[Chemica] ${w}`));
+    this.#bars.notice(losses[0] || null);
+    if (this.isEmpty() && ['smiles', 'cxsmiles', 'smarts', 'inchi', 'inchikey'].includes(f)) return '';
+    switch (f) {
+      case 'mol': return rxn ? k.getRxn('v2000') : k.getMolfile('v2000');
+      case 'mol3': return rxn ? k.getRxn('v3000') : k.getMolfile('v3000');
+      case 'rxn':
+      case 'rxn3':
+        if (!rxn) throw new Error('RXN export needs a reaction arrow in the drawing');
+        return k.getRxn(f === 'rxn' ? 'v2000' : 'v3000');
+      case 'mrv': {
+        const r = toMrv(this.isEmpty() ? { graph: { atoms: [], bonds: [] } } : await this.#provider.read(await k.getKet()));
+        r.warnings.forEach((w) => console.warn(`[Chemica] ${w}`));
+        return r.text;
+      }
+      case 'smiles': return (await k.getSmiles(false)).replace(/\s+\|.*\|\s*$/s, ''); // extensions belong to cxsmiles
+      case 'cxsmiles': return k.getSmiles(true);
+      case 'smarts': return k.getSmarts();
+      case 'inchi': return k.getInchi();
+      case 'inchikey': return k.getInChIKey();
+      case 'cml': return k.getCml();
+      case 'cdxml': return k.getCDXml();
+      case 'cdx': return k.getCDX();
+      case 'sdf': return k.getSdf('v2000');
+      case 'rdf': return k.getRdf('v2000');
+      case 'ket': return k.getKet();
+      default:
+        return renderImage(this.#provider.service, await k.getKet(), f, { ...this.#display, backgroundColor: undefined, ...options });
+    }
+  }
+
+  /** What the current drawing would lose in this format; empty when nothing. */
+  getExportWarnings(format) {
+    const f = EXPORTS[String(format || 'mrv').toLowerCase()];
+    if (!FLAT_STEREO[f]) return [];
+    const kinds = new Set();
+    this.#k.editor.struct().atoms.forEach((a) => {
+      if (/^&/.test(a.stereoLabel || '')) kinds.add('racemic (&)');
+      else if (/^or/i.test(a.stereoLabel || '')) kinds.add('either/or');
+    });
+    if (!kinds.size) return [];
+    const better = KEEPS_STEREO[f];
+    return [`${FLAT_STEREO[f]} cannot store the ${[...kinds].join(' and ')} stereo groups in this drawing; they are lost.${better ? ` Use "${better}" to keep them.` : ''}`];
+  }
+
+  getSupportedFormats() {
+    return {
+      importFormats: [...IMPORTS],
+      exportFormats: ['mol', 'mol:V3', 'mrv', 'rxn', 'rxn:V3', 'smiles', 'cxsmiles', 'smarts', 'inchi', 'inchikey', 'cml', 'cdxml', 'cdx', 'sdf', 'rdf', 'ket', 'png', 'jpeg', 'svg'],
+    };
+  }
+
+  isEmpty() {
+    return this.#k.editor.struct().isBlank();
+  }
+
+  /** Takes effect at once and cancels imports that are still being read. */
+  clear() {
+    this.#epoch += 1;
+    this.#wipe();
+  }
+
+  #wipe() {
+    const { editor } = this.#k;
+    if (!this.isEmpty()) editor.clear();
+    editor.selection(null);
+    this.#changed();
+  }
+
+  /* ---- clean-up, not part of Marvin's API but needed by host buttons ---- */
+
+  #transform(name, what) {
+    const epoch = this.#epoch;
+    return this.#queue(async () => {
+      if (epoch !== this.#epoch || this.isEmpty()) return;
+      await this.#strict(() => this.#k[name](), what);
+      if (epoch !== this.#epoch) this.#wipe(); // the engine redrew what had just been cleared
+    });
+  }
+
+  clean2d() {
+    return this.#transform('layout', 'Clean 2D failed');
+  }
+
+  aromatize() {
+    return this.#transform('aromatize', 'Aromatize failed');
+  }
+
+  dearomatize() {
+    return this.#transform('dearomatize', 'Dearomatize failed');
+  }
+
+  /* ---- display ---- */
+
+  getDisplaySettings() {
+    return { ...this.#display };
+  }
+
+  setDisplaySettings(settings) {
+    if (!settings) return;
+    const o = {};
+    for (const [key, value] of Object.entries(settings)) {
+      if (value === undefined) continue;
+      if (NO_EFFECT.includes(key) && !(key in DEFAULT_DISPLAY && DEFAULT_DISPLAY[key] === value))
+        warnOnce(`Display setting "${key}" is accepted but has no effect.`);
+      if (key === 'implicitHydrogen' && !HYDROGENS[value]) throw new Error(`implicitHydrogen "${value}" is not valid`);
+      this.#display[key] = value;
+      if (key === 'carbonLabelVisible') o.carbonExplicitly = !!value;
+      else if (key === 'cpkColoring') o.atomColoring = !!value;
+      else if (key === 'valenceErrorVisible') o.showValenceWarnings = !!value;
+      else if (key === 'atomIndicesVisible') o.showAtomIds = !!value;
+      else if (key === 'implicitHydrogen') o.showHydrogenLabels = HYDROGENS[value];
+      else if (key === 'chiralFlagVisible') o.showStereoFlags = value === true || value === 'true';
+      else if (key === 'backgroundColor') document.documentElement.style.setProperty('--chemica-canvas', value || '#ffffff');
+    }
+    if (settings.toolbars === 'reporting') o.viewOnlyMode = true;
+    if (Object.keys(o).length) this.#k.editor.options(o);
+  }
+
+  /* ---- selection and highlight: 1-based atom indices, "1-2" for bonds ---- */
+
+  #maps() {
+    const s = this.#k.editor.struct();
+    const toIndex = new Map();
+    const toId = new Map();
+    [...s.atoms.keys()].forEach((id, i) => {
+      toIndex.set(id, i + 1);
+      toId.set(i + 1, id);
+    });
+    const bondKey = new Map();
+    s.bonds.forEach((b, id) => {
+      const [x, y] = [toIndex.get(b.begin), toIndex.get(b.end)];
+      bondKey.set(`${x}-${y}`, id);
+      bondKey.set(`${y}-${x}`, id);
+    });
+    return { s, toIndex, toId, bondKey };
+  }
+
+  #resolve(atoms, bonds) {
+    const m = this.#maps();
+    const arr = (v) => (Array.isArray(v) ? v : String(v || '').split(',')).map((x) => String(x).trim()).filter(Boolean);
+    return {
+      atoms: arr(atoms).map((i) => m.toId.get(Number(i))).filter((x) => x !== undefined),
+      bonds: arr(bonds).map((b) => m.bondKey.get(b)).filter((x) => x !== undefined),
+    };
+  }
+
+  getSelection() {
+    const sel = this.#k.editor.selection() || {};
+    const { s, toIndex } = this.#maps();
+    return {
+      atoms: (sel.atoms || []).map((id) => toIndex.get(id)).join(','),
+      bonds: (sel.bonds || []).map((id) => {
+        const b = s.bonds.get(id);
+        return `${toIndex.get(b.begin)}-${toIndex.get(b.end)}`;
+      }).join(','),
+    };
+  }
+
+  setSelection(sel) {
+    const r = this.#resolve(sel?.atoms, sel?.bonds);
+    this.#k.editor.selection(r.atoms.length || r.bonds.length ? r : null);
+  }
+
+  setHighlight(definitions) {
+    const { highlights } = this.#k.editor;
+    const list = definitions || [];
+    if (list.some((d) => d.uids)) throw new Error('setHighlight by "uids" is not supported; use "indexes"');
+    highlights.clear();
+    const made = list.map((d) => ({
+      ...this.#resolve(d.indexes?.atoms, d.indexes?.bonds),
+      rgroupAttachmentPoints: [],
+      color: blend(d.style?.color || 'yellow', d.style?.opacity ?? 1),
+    }));
+    if (made.length) highlights.create(...made);
+  }
+
+  /* ---- host toolbar ---- */
+
+  addButton(def, handler) {
+    this.#bars.add({ name: def.name, icon: def['image-url'] || def.imageUrl, side: def.toolbar, onClick: handler });
+  }
+
+  addTemplate(def) {
+    if (!def?.structure) throw new Error('addTemplate needs a "structure"');
+    const name = def.name || 'Template';
+    this.#bars.add({ name, icon: def.icon, side: 'S', onClick: () => this.pasteStructure(null, def.structure).catch((e) => console.error(e)) });
+  }
+
+  /* ---- accepted so existing pages keep running ---- */
+
+  setServices() {
+    // All conversions run in the browser, so there is nothing to configure.
+  }
+
+  setAutoChirality(on) {
+    if (on) warnOnce('setAutoChirality has no effect.');
+  }
+
+  /** Direct access to the underlying Ketcher instance for anything not covered here. */
+  get ketcher() {
+    return this.#k;
+  }
+}
+
+function blend(color, opacity) {
+  const c = document.createElement('canvas').getContext('2d');
+  c.fillStyle = '#ffffff';
+  c.fillRect(0, 0, 1, 1);
+  c.globalAlpha = Math.max(0, Math.min(1, opacity));
+  c.fillStyle = color;
+  c.fillRect(0, 0, 1, 1);
+  const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** svg -> SVG source text; png and jpeg -> data URI (as Marvin JS does). */
+export async function renderImage(service, struct, kind, settings = {}) {
+  const bg = settings['background-color'] || settings.backgroundColor;
+  const label = settings.carbonLabelVisible ? 'all' : { ALL: 'all', OFF: 'none', HETERO: 'hetero' }[settings.implicitHydrogen] || 'terminal-hetero';
+  const b64 = await service.generateImageAsBase64(struct, {
+    outputFormat: 'svg',
+    'render-coloring': settings.cpkColoring !== false,
+    'render-label-mode': label,
+  });
+  const raw = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+  const svg = prepareSvg(raw, {
+    width: Number(settings.width) || undefined,
+    height: Number(settings.height) || undefined,
+    zoomMode: settings.zoomMode || 'fit',
+    background: bg || (kind === 'jpeg' ? '#ffffff' : null),
+  });
+  return kind === 'svg' ? svg.source : svgToRaster(svg, kind);
+}
+
+/** marvin.ImageExporter equivalent. */
+export const makeImageExporter = (provider) =>
+  class ImageExporter {
+    constructor(params = {}) {
+      this.params = params;
+    }
+
+    async render(source) {
+      const { imageType = 'image/png', settings = {}, inputFormat } = this.params;
+      const kind = EXPORTS[imageType.toLowerCase()];
+      if (!['png', 'jpeg', 'svg'].includes(kind)) throw new Error(`Image type "${imageType}" is not supported`);
+      if (inputFormat && !IMPORTS.includes(inputFormat.toLowerCase())) throw new Error(`Input format "${inputFormat}" is not supported`);
+      const text = needsOwnReader(source) ? await provider.exclusive(() => provider.toKet(source)) : source;
+      return renderImage(provider.service, text, kind, { width: 200, height: 200, ...settings });
+    }
+
+    static molToDataUrl() {
+      throw new Error('molToDataUrl() is synchronous and cannot be supported; use new marvin.ImageExporter({...}).render(source), which returns a promise.');
+    }
+
+    static mrvToDataUrl() {
+      throw new Error('mrvToDataUrl() is synchronous and cannot be supported; use new marvin.ImageExporter({...}).render(source), which returns a promise.');
+    }
+  };

@@ -1,0 +1,33 @@
+{
+  "name": "chemica",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Embeddable chemical structure editor with a Marvin JS compatible API",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node serve.mjs",
+    "test": "python3 test/api.py",
+    "build:apex": "node apex_plugin/build-plugin.mjs"
+  },
+  "exports": {
+    ".": "./dist/chemica.mjs",
+    "./dist/*": "./dist/*"
+  },
+  "files": [
+    "dist"
+  ],
+  "devDependencies": {
+    "buffer": "6.0.3",
+    "esbuild": "0.28.2",
+    "events": "3.3.0",
+    "indigo-ketcher": "1.49.0",
+    "ketcher-core": "3.21.0",
+    "ketcher-macromolecules": "3.21.0",
+    "ketcher-react": "3.21.0",
+    "ketcher-standalone": "3.21.0",
+    "process": "0.11.10",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

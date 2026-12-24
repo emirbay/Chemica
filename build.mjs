@@ -1,0 +1,37 @@
+import { build } from 'esbuild';
+import { cp, mkdir, rm, readdir, readFile, writeFile } from 'node:fs/promises';
+
+const out = 'dist';
+const engine = 'node_modules/ketcher-standalone/dist/binaryWasm';
+await rm(out, { recursive: true, force: true });
+await mkdir(`${out}/engine`, { recursive: true });
+await mkdir(`${out}/js/client`, { recursive: true });
+await mkdir(`${out}/gui/lib`, { recursive: true });
+
+await build({
+  entryPoints: { editor: 'src/editor.jsx' },
+  bundle: true, format: 'esm', splitting: true, chunkNames: 'chunks/[name]-[hash]', outdir: `${out}/engine`, minify: true, target: 'es2022', jsx: 'automatic',
+  define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}', global: 'globalThis' },
+  loader: { '.svg': 'dataurl', '.png': 'dataurl', '.woff': 'file', '.woff2': 'file', '.ttf': 'file', '.eot': 'file', '.sdf': 'text' },
+  inject: ['src/shims.js'],
+  legalComments: 'linked', logLevel: 'error',
+});
+
+const client = { bundle: true, minify: true, target: 'es2020', logLevel: 'error', entryPoints: ['src/chemica.js'] };
+await build({ ...client, format: 'iife', outfile: `${out}/chemica.js` });
+await build({ ...client, format: 'esm', outfile: `${out}/chemica.mjs` });
+
+// The engine worker finds its .wasm next to itself; keep names as they are.
+for (const f of await readdir(engine)) {
+  if (/^(indigoWorker.*\.js|indigo-ketcher-\d.*\.wasm)$/.test(f)) await cp(`${engine}/${f}`, `${out}/engine/${f}`);
+}
+const html = await readFile('src/editor.html', 'utf8');
+await writeFile(`${out}/editor.html`, html);
+// Same file names as a Marvin JS installation, so existing <script>/<iframe> paths resolve.
+await writeFile(`${out}/editorws.html`, html);
+await cp(`${out}/chemica.js`, `${out}/js/client/client.js`);
+await cp(`${out}/chemica.js`, `${out}/js/marvinjslauncher.js`);
+await cp('src/origin.js', `${out}/js/origin.js`);
+await writeFile(`${out}/gui/lib/promise-1.0.0.min.js`, '/* Promise is built into every supported browser. */\n');
+await cp('node_modules/indigo-ketcher/LICENSE', `${out}/LICENSE-ketcher-indigo.txt`);
+console.log('built', out);

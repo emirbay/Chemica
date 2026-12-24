@@ -5,9 +5,10 @@ export function createBars(root) {
   const bars = {};
   let shown = null;
   return {
-    /** One-line message under the drawing; null removes it. */
-    notice(text) {
+    /** One-line message under the drawing; null removes it, false removes it unless it is an error. */
+    notice(text, isError = false) {
       if (!text) {
+        if (text === false && shown?.classList.contains('chemica-error')) return;
         shown?.remove();
         shown = null;
         return;
@@ -18,6 +19,7 @@ export function createBars(root) {
         shown.setAttribute('role', 'status');
         root.append(shown);
       }
+      shown.classList.toggle('chemica-error', isError);
       shown.textContent = text;
     },
     add({ name, icon, side = 'N', onClick }) {

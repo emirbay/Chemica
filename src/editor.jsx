@@ -4,6 +4,7 @@ import 'ketcher-react/dist/index.css';
 import { ChemicaServiceProvider } from './service.js';
 import { Sketch, makeImageExporter } from './sketch.js';
 import { createBars } from './bars.js';
+import { installGate } from './gate.js';
 import { startBridge } from './bridge.js';
 
 const provider = new ChemicaServiceProvider();
@@ -15,6 +16,9 @@ const ready = new Promise((res, rej) => {
 });
 ready.catch(() => {});
 startBridge(ready);
+
+const bars = createBars(document.getElementById('chemica-root'));
+installGate(provider, (text) => bars.notice(text));
 
 const ImageExporter = makeImageExporter(provider);
 const SketchStatics = {
@@ -38,7 +42,7 @@ window.marvin = window.chemica.marvin;
 async function start(ketcher) {
   try {
     await ketcher.structService.info(); // waits until the WebAssembly engine is up
-    const sketch = new Sketch(ketcher, provider, createBars(document.getElementById('chemica-root')));
+    const sketch = new Sketch(ketcher, provider, bars);
     window.marvin.sketcherInstance = sketch;
     // Structures pasted or dropped by the user, not ones loaded through the API.
     window.addEventListener('paste', (e) => {
@@ -62,7 +66,10 @@ createRoot(document.getElementById('chemica-editor')).render(
     staticResourcesUrl="./"
     structServiceProvider={provider}
     disableMacromoleculesEditor
-    errorHandler={(message) => console.error(`[Chemica] ${message}`)}
+    errorHandler={(message) => {
+      console.error(`[Chemica] ${message}`);
+      bars.notice(String(message).replace(/^Convert error!\s*/, ''), true);
+    }}
     onInit={(ketcher) => {
       window.ketcher = ketcher;
       if (!started) {

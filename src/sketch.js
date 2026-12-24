@@ -3,8 +3,8 @@
  * behaviour and events follow the published Marvin JS API reference.
  */
 import { prepareStructToRender, Vec2 } from 'ketcher-core';
-import { checkMdl } from './validate.js';
-import { isMrv, parseMrv, toMrv, ConversionError } from './mrv.js';
+import { inspect, stereoLosses } from './gate.js';
+import { isMrv, toMrv, ConversionError } from './mrv.js';
 import { needsOwnReader } from './service.js';
 import { svgToRaster, prepareSvg } from './image.js';
 
@@ -18,7 +18,8 @@ const EXPORTS = {
   'image/png': 'png', 'image/jpeg': 'jpeg', 'image/svg': 'svg', 'image/svg+xml': 'svg',
 };
 const IMPORTS = ['mol', 'mrv', 'rxn', 'smiles', 'cxsmiles', 'smarts', 'inchi', 'cml', 'cdxml', 'cdx', 'sdf', 'rdf', 'ket'];
-const EVENTS = ['molchange', 'selectionchange', 'undo', 'redo'];
+// changestart: the drawing changed and molchange is about to follow
+const EVENTS = ['changestart', 'molchange', 'selectionchange', 'undo', 'redo'];
 
 export const DEFAULT_DISPLAY = {
   carbonLabelVisible: false,
@@ -51,23 +52,6 @@ const warnOnce = (() => {
 })();
 
 const isBlank = (s) => typeof s !== 'string' || !s.trim();
-/** What an empty canvas looks like in the formats the engine reads itself. */
-const isEmptyFile = (s) =>
-  /^\s*(<\?xml[^>]*>\s*)?<cml[^>]*>\s*(<molecule[^>]*\/>\s*)?<\/cml>\s*$/.test(s) ||
-  (/^\s*(<\?xml[^>]*>\s*)?(<!DOCTYPE CDXML[^>]*>\s*)?<CDXML\b/.test(s) && /<\/CDXML>\s*$/.test(s) && !/<(fragment|n|b|group|page>\s*<(?!\/page))\b/.test(s)) ||
-  isEmptyKet(s);
-function isEmptyKet(s) {
-  if (!s.trimStart().startsWith('{')) return false;
-  try {
-    return JSON.parse(s).root.nodes.length === 0;
-  } catch {
-    return false;
-  }
-}
-
-/** Formats that cannot say "racemic" (&) or "one of two enantiomers" (or). */
-const FLAT_STEREO = { mol: 'MOL V2000', rxn: 'RXN V2000', smiles: 'SMILES', smarts: 'SMARTS', sdf: 'SDF', rdf: 'RDF', cml: 'CML', inchi: 'InChI', inchikey: 'InChIKey' };
-const KEEPS_STEREO = { mol: 'mol:V3', rxn: 'rxn:V3', smiles: 'cxsmiles' };
 
 export class Sketch {
   #k;
@@ -79,6 +63,8 @@ export class Sketch {
   #tail = Promise.resolve();
   #busy = 0;
   #changePending = false;
+  #quiet = false;
+  #snapshot = null;
   /** Raised by clear(): work started before that must not reach the drawing. */
   #epoch = 0;
 
@@ -116,11 +102,14 @@ export class Sketch {
   /** One drawing action can raise several engine events; report it once. */
   #changed() {
     this.#bars.notice(null); // it described the drawing before this change
-    if (this.#changePending) return;
+    if (this.#changePending || this.#quiet) return;
     this.#changePending = true;
-    setTimeout(() => {
+    this.#emit('changestart');
+    setTimeout(async () => {
       this.#changePending = false;
+      if (this.#quiet) return;
       this.#emit('molchange');
+      this.#snapshot?.(this.isEmpty() ? null : await this.#k.getKet());
     }, 0);
   }
 
@@ -155,6 +144,22 @@ export class Sketch {
     }
   }
 
+  /** The host page keeps a copy, because moving the iframe in the page reloads it. */
+  keepSnapshot(fn) {
+    this.#snapshot = fn;
+  }
+
+  /** Puts a copy back after such a reload. Nothing changed for the user, so no events. */
+  async restoreSnapshot(ket) {
+    this.#quiet = true;
+    try {
+      if (ket) await this.importStructure('ket', ket);
+      await new Promise((r) => { setTimeout(r, 0); });
+    } finally {
+      this.#quiet = false;
+    }
+  }
+
   /* ---- structure in / out ---- */
 
   #queue(fn) {
@@ -182,22 +187,12 @@ export class Sketch {
     }
   }
 
-  /** Rejects what cannot be read before the drawing is touched. */
-  #check(format, source) {
+  /** Rejects damaged text; true if it is a valid file without a structure. */
+  #isEmptyFile(format, source) {
     const f = format ? String(format).toLowerCase() : null;
     if (f && !IMPORTS.includes(f.split(':')[0])) throw new Error(`Import format "${format}" is not supported`);
-    if (isMrv(source)) {
-      const { graph, reaction } = parseMrv(source);
-      return { empty: graph ? !graph.atoms.length : !(reaction.reactants.length + reaction.agents.length + reaction.products.length) };
-    }
-    if (f === 'mrv') throw new ConversionError('MRV: no MChemicalStruct element found');
-    const mdl = checkMdl(f, source);
-    return { empty: mdl.handled ? mdl.empty : isEmptyFile(source) };
-  }
-
-  /** Text the engine can load without losing meaning. */
-  #readable(source) {
-    return needsOwnReader(source) ? this.#provider.exclusive(() => this.#provider.toKet(source)) : source;
+    if (f === 'mrv' && !isMrv(source)) throw new ConversionError('MRV: no MChemicalStruct element found');
+    return inspect(f, source);
   }
 
   /** Reads text completely before anything is shown; an unexplained empty result is an error. */
@@ -205,11 +200,10 @@ export class Sketch {
     this.#provider.lastError = null;
     let struct;
     try {
-      struct = await prepareStructToRender(await this.#readable(source), this.#provider.service, this.#k);
+      struct = await prepareStructToRender(source, this.#provider.service, this.#k);
     } catch (e) {
       throw new Error(`The structure could not be read: ${this.#provider.lastError?.message || e?.message || e}`, { cause: e });
     }
-    if (struct.isBlank()) throw new Error('The structure could not be read: nothing was found in it');
     struct.rescale();
     return struct;
   }
@@ -228,7 +222,7 @@ export class Sketch {
     const epoch = this.#epoch;
     return this.#queue(async () => {
       if (epoch !== this.#epoch) return;
-      if (isBlank(source) || this.#check(format, source).empty) {
+      if (isBlank(source) || this.#isEmptyFile(format, source)) {
         this.#wipe();
         return;
       }
@@ -242,7 +236,7 @@ export class Sketch {
   pasteStructure(format, source, _options) {
     const epoch = this.#epoch;
     return this.#queue(async () => {
-      if (epoch !== this.#epoch || isBlank(source) || this.#check(format, source).empty) return;
+      if (epoch !== this.#epoch || isBlank(source) || this.#isEmptyFile(format, source)) return;
       const struct = await this.#parse(source);
       if (epoch !== this.#epoch) return;
       if (this.isEmpty()) this.#show(struct);
@@ -285,8 +279,7 @@ export class Sketch {
     const rxn = k.containsReaction();
     const losses = this.getExportWarnings(format);
     losses.forEach((w) => console.warn(`[Chemica] ${w}`));
-    this.#bars.notice(losses[0] || null);
-    if (this.isEmpty() && ['smiles', 'cxsmiles', 'smarts', 'inchi', 'inchikey'].includes(f)) return '';
+    if (!k.editor.struct().atoms.size && ['smiles', 'cxsmiles', 'smarts', 'inchi', 'inchikey'].includes(f)) return '';
     switch (f) {
       case 'mol': return rxn ? k.getRxn('v2000') : k.getMolfile('v2000');
       case 'mol3': return rxn ? k.getRxn('v3000') : k.getMolfile('v3000');
@@ -317,16 +310,7 @@ export class Sketch {
 
   /** What the current drawing would lose in this format; empty when nothing. */
   getExportWarnings(format) {
-    const f = EXPORTS[String(format || 'mrv').toLowerCase()];
-    if (!FLAT_STEREO[f]) return [];
-    const kinds = new Set();
-    this.#k.editor.struct().atoms.forEach((a) => {
-      if (/^&/.test(a.stereoLabel || '')) kinds.add('racemic (&)');
-      else if (/^or/i.test(a.stereoLabel || '')) kinds.add('either/or');
-    });
-    if (!kinds.size) return [];
-    const better = KEEPS_STEREO[f];
-    return [`${FLAT_STEREO[f]} cannot store the ${[...kinds].join(' and ')} stereo groups in this drawing; they are lost.${better ? ` Use "${better}" to keep them.` : ''}`];
+    return stereoLosses(this.#k.editor.struct(), EXPORTS[String(format || 'mrv').toLowerCase()]);
   }
 
   getSupportedFormats() {
@@ -400,7 +384,15 @@ export class Sketch {
       else if (key === 'backgroundColor') document.documentElement.style.setProperty('--chemica-canvas', value || '#ffffff');
     }
     if (settings.toolbars === 'reporting') o.viewOnlyMode = true;
-    if (Object.keys(o).length) this.#k.editor.options(o);
+    if (!Object.keys(o).length) return;
+    // The engine reports a redraw as a change, but the structure is the same.
+    const quiet = this.#quiet;
+    this.#quiet = true;
+    try {
+      this.#k.editor.options(o);
+    } finally {
+      this.#quiet = quiet;
+    }
   }
 
   /* ---- selection and highlight: 1-based atom indices, "1-2" for bonds ---- */

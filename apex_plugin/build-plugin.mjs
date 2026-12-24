@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const dir = new URL('.', import.meta.url);
 const read = (f) => readFileSync(new URL(f, dir), 'utf8').replace(/\r\n/g, '\n');
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const q = (s) => `'${s.replace(/'/g, "''")}'`;
 const text = (s) => `wwv_flow_string.join(wwv_flow_t_varchar2(\n${s.trimEnd().split('\n').map(q).join(',\n')}))`;
 const id = (n) => `wwv_flow_imp.id(${n})`;
@@ -97,7 +97,7 @@ const prefix = (type, name) => `nvl(wwv_flow_application_install.get_static_plug
     standard_attributes: q('VISIBLE:FORM_ELEMENT:SESSION_STATE:READONLY:SOURCE:ELEMENT'),
     substitute_attributes: true, subscribe_plugin_settings: true,
     help_text: q('Draw and edit chemical structures and reactions. The Chemica library folder must be available on the web server.'),
-    version_identifier: q(VERSION), files_version: 2,
+    version_identifier: q(VERSION), files_version: 3,
   })
     + attribute(1, 1, 'APPLICATION', {
       prompt: q('Chemica Folder URL'), attribute_type: q('TEXT'), is_required: true, default_value: q('/chemica/'),
@@ -137,7 +137,7 @@ const prefix = (type, name) => `nvl(wwv_flow_application_install.get_static_plug
     default_escape_mode: q('HTML'), translate_this_template: false, api_version: 2,
     standard_attributes: q('REGION_TEMPLATE'), substitute_attributes: true, subscribe_plugin_settings: true,
     help_text: q('Draws a chemical structure from SMILES, MOL, RXN or MRV text.'),
-    version_identifier: q(VERSION), files_version: 2,
+    version_identifier: q(VERSION), files_version: 3,
   })
     + attribute(1, {
       static_id: q('STRUCTURE'), prompt: q('Structure'), attribute_type: q('SESSION STATE VALUE'), is_required: true, escape_mode: q('ATTR'),

@@ -1,6 +1,6 @@
 {
   "name": "chemica",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Embeddable chemical structure editor with a Marvin JS compatible API",
@@ -8,7 +8,8 @@
     "build": "node build.mjs",
     "start": "node serve.mjs",
     "test": "python3 test/api.py",
-    "build:apex": "node apex_plugin/build-plugin.mjs"
+    "build:apex": "node apex_plugin/build-plugin.mjs",
+    "test:lock": "node test/lockfile.mjs"
   },
   "exports": {
     ".": "./dist/chemica.mjs",

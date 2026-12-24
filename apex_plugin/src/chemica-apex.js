@@ -123,6 +123,9 @@ window.chemicaApex = window.chemicaApex || (function () {
 
   /* ----------------------------------------------------------- page item */
 
+  /** Calls that change the drawing. Through chemicaApex.editor() they finish only once the item is up to date. */
+  const CHANGES = ['importStructure', 'pasteStructure', 'clear', 'clean2d', 'aromatize', 'dearomatize'];
+
   /** options: { base, format, smilesItem } */
   function initItem(name, options) {
     const field = document.getElementById(name);
@@ -130,11 +133,19 @@ window.chemicaApex = window.chemicaApex || (function () {
     const format = options.format || 'mol:V3';
     let editor = null;
     let problem = ''; // blocks submit, so an old value is never saved silently
-    let pending = 0;
-    let loading = 0;
+    let pending = 0; // above zero while the item may not match the drawing yet
+    let revision = 0; // raised by setValue(); drawings from before it no longer count
+    let shown = null; // export of the drawing as last loaded or stored, to tell real edits apart
     let setEarly = false; // setValue() was called before the editor was up
-    let revision = 0; // a newer value or drawing cancels older work
-    let shown = null; // export of the drawing as last loaded, to tell real edits apart
+    let tail = Promise.resolve(); // one step at a time, in the order they were asked for
+    let newest = 0; // of several waiting "read the drawing" steps only the last is needed
+
+    function step(fn) {
+      pending += 1;
+      const run = tail.then(fn);
+      tail = run.catch(() => {}).then(() => { pending -= 1; });
+      return run;
+    }
 
     function store(value) {
       if (norm(field.value) === norm(value)) return;
@@ -158,68 +169,71 @@ window.chemicaApex = window.chemicaApex || (function () {
       }
     }
 
-    /** byCode: the value was set by the page, so the SMILES item has to follow. */
-    async function load(byCode) {
-      const mine = (revision += 1);
-      pending += 1;
-      loading += 1;
-      try {
-        await editor.importStructure(null, norm(field.value));
+    function showError(message) {
+      apex.message.showErrors([{ type: 'error', location: 'inline', pageItem: name, unsafe: true, message }]);
+    }
+
+    /** Item -> drawing. byCode: the value was set by the page, so the SMILES item has to follow. */
+    function load(byCode) {
+      const mine = revision;
+      return step(async () => {
         if (mine !== revision) return;
-        const drawing = await editor.exportStructure(format);
-        const smiles = byCode ? await readSmiles() : '';
+        let error = null;
+        // Sent together, so nothing the user draws can get in between and pass for the loaded value.
+        const loading = editor.importStructure(null, norm(field.value)).catch((e) => { error = e; });
+        const reading = editor.exportStructure(format).catch(() => null);
+        await loading;
+        let drawing = await reading;
+        if (error) {
+          // Keep the stored value as it is and say so; never replace it with an empty drawing.
+          await editor.clear();
+          drawing = await editor.exportStructure(format);
+        }
+        const smiles = byCode && !error ? await readSmiles() : '';
         if (mine !== revision) return;
         shown = drawing;
         problem = '';
         if (byCode) putSmiles(smiles);
-      } catch (e) {
-        if (mine !== revision) return;
-        // Keep the stored value as it is and say so; never replace it with an empty drawing.
-        await editor.clear();
-        const drawing = await editor.exportStructure(format);
-        if (mine !== revision) return;
-        shown = drawing;
-        problem = '';
-        if (byCode) putSmiles('');
-        apex.message.showErrors([{ type: 'error', location: 'inline', pageItem: name, unsafe: true, message: 'The stored structure could not be opened: ' + e.message }]);
-      } finally {
-        pending -= 1;
-        loading -= 1;
-      }
+        if (error) showError('The stored structure could not be opened: ' + error.message);
+      });
     }
 
-    async function changed() {
-      const mine = (revision += 1);
-      pending += 1;
-      try {
-        // Never store a drawing in a format that would change its meaning.
-        const losses = await editor.getExportWarnings(format);
-        const value = losses.length ? null : await editor.exportStructure(format);
-        const empty = await editor.isEmpty();
-        const smiles = await readSmiles();
-        if (mine !== revision) return;
-        if (losses.length) {
+    /** Drawing -> item. */
+    function save() {
+      const mine = revision;
+      const turn = (newest += 1);
+      return step(async () => {
+        if (mine !== revision || turn !== newest) return;
+        try {
+          // Never store a drawing in a format that would change its meaning.
+          const losses = await editor.getExportWarnings(format);
+          const value = losses.length ? null : await editor.exportStructure(format);
+          if (value !== null && value === shown) return;
+          const empty = await editor.isEmpty();
+          const smiles = await readSmiles();
+          if (mine !== revision) return;
+          shown = value;
+          if (losses.length) {
+            const known = problem;
+            problem = 'The drawing cannot be saved in this format. ' + losses[0];
+            if (problem !== known) showError(problem);
+            return;
+          }
+          if (problem) apex.message.clearErrors(name);
+          problem = '';
+          store(empty ? '' : value);
+          putSmiles(smiles);
+        } catch (e) {
           shown = null;
-          problem = 'The drawing cannot be saved in this format. ' + losses[0];
-          apex.message.showErrors([{ type: 'error', location: 'inline', pageItem: name, unsafe: true, message: problem }]);
-          return;
+          if (mine === revision) problem = 'The drawing cannot be saved: ' + e.message;
         }
-        if (problem) apex.message.clearErrors(name);
-        problem = '';
-        if (value === shown) return;
-        shown = value;
-        store(empty ? '' : value);
-        putSmiles(smiles);
-      } catch (e) {
-        if (mine === revision) problem = 'The drawing cannot be saved: ' + e.message;
-      } finally {
-        pending -= 1;
-      }
+      });
     }
 
     apex.item.create(name, {
       getValue: () => field.value,
       setValue(value) {
+        revision += 1;
         field.value = value === null || value === undefined ? '' : value;
         putSmiles(''); // never next to the wrong molecule, not even while loading
         if (editor) load(true);
@@ -245,13 +259,39 @@ window.chemicaApex = window.chemicaApex || (function () {
       .then((lib) => lib.createEditor(host))
       .then(async (created) => {
         editor = created;
-        const byCode = setEarly;
-        const first = load(byCode);
+        const first = load(setEarly);
         setEarly = false;
         await first;
-        await editor.on('molchange', () => { if (!loading) changed(); });
-        apex.jQuery(field).trigger('chemicaready', { editor });
-        return editor;
+
+        // Drawn by the user: "changestart" comes at once, "molchange" when the action is complete.
+        let drawing = 0;
+        await created.on('changestart', () => {
+          drawing += 1;
+          pending += 1;
+        });
+        await created.on('molchange', () => {
+          save();
+          pending -= drawing;
+          drawing = 0;
+        });
+
+        // Called by the page: the item is not valid from the call until the result is stored.
+        const forPage = { ...created };
+        for (const method of CHANGES) {
+          forPage[method] = async (...args) => {
+            const work = step(() => created[method](...args));
+            const saved = save();
+            try {
+              return await work;
+            } finally {
+              await saved;
+              // The editor's own change event is still on its way; it brings nothing new.
+              for (let i = 0; i < 100 && pending; i += 1) await new Promise((r) => { setTimeout(r, 5); });
+            }
+          };
+        }
+        apex.jQuery(field).trigger('chemicaready', { editor: forPage });
+        return forPage;
       });
     ready.catch((e) => {
       setEarly = false;

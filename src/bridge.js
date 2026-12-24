@@ -2,7 +2,7 @@
 const METHODS = new Set([
   'importStructure', 'pasteStructure', 'exportStructure', 'getExportWarnings', 'getSupportedFormats', 'isEmpty', 'clear',
   'getDisplaySettings', 'setDisplaySettings', 'getSelection', 'setSelection', 'setHighlight',
-  'clean2d', 'aromatize', 'dearomatize', 'setServices', 'setAutoChirality', 'addTemplate',
+  'clean2d', 'aromatize', 'dearomatize', 'setServices', 'restoreSnapshot', 'setAutoChirality', 'addTemplate',
 ]);
 
 /** rule: the value of window.domains from js/origin.js */
@@ -34,6 +34,7 @@ export function startBridge(ready) {
       const args = Array.isArray(m.args) ? m.args : [];
       let result;
       if (m.method === 'hello') result = true;
+      else if (m.method === 'keepSnapshot') sketch.keepSnapshot((ket) => post(m.callback, [ket]));
       else if (m.method === 'on') sketch.on(args[0], () => post(m.callback));
       else if (m.method === 'addMolImportListener') sketch.addMolImportListener((s) => post(m.callback, [s]));
       else if (m.method === 'addButton') sketch.addButton(args[0], () => post(m.callback));

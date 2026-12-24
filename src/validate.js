@@ -63,13 +63,19 @@ function checkCtabs(lines) {
       c = { atoms: 0, bonds: 0 };
       section = '';
     } else if (l === 'END CTAB') {
+      if (section) fail(`the ${section} section is not closed`);
       if (!c || !c.want) fail('a counts line is missing');
       if (c.atoms !== c.want[0]) fail(`${c.want[0]} atoms are declared, ${c.atoms} found`);
       if (c.bonds !== c.want[1]) fail(`${c.want[1]} bonds are declared, ${c.bonds} found`);
       sizes.push(c.atoms);
       c = null;
-    } else if (/^BEGIN /.test(l)) section = l.slice(6);
-    else if (/^END /.test(l)) section = '';
+    } else if (c && /^BEGIN /.test(l)) {
+      if (section) fail(`the ${section} section is not closed`);
+      section = l.slice(6);
+    } else if (c && /^END /.test(l)) {
+      if (l.slice(4) !== section) fail(`unexpected "${l}"`);
+      section = '';
+    }
     else if (c && !section && /^COUNTS\b/.test(l)) {
       const t = l.split(/\s+/);
       c.want = [count(t[1], 'the atom count'), count(t[2], 'the bond count')];

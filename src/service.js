@@ -7,7 +7,8 @@
  *  - reaction roles handled by reaction.js in both directions
  */
 import { StandaloneStructServiceProvider } from 'ketcher-standalone/dist/binaryWasm';
-import { as3d, isMrv, mol3dText, parseMrv, parseV3000, molText, rxnText } from './mrv.js';
+import { ConversionError, as3d, isMrv, isRenumbered, mol3dText, parseMrv, parseV3000, molText, rxnText } from './mrv.js';
+import { canSplit, formatRecord, isSdf, joinRecords, parseSdf, splitRecords } from './sdf.js';
 import { assignRoles, layOutReaction } from './reaction.js';
 
 const QUEUED = [
@@ -17,6 +18,7 @@ const QUEUED = [
 const KET = 'chemical/x-indigo-ket';
 const MOL = 'chemical/x-mdl-molfile';
 const RXN = 'chemical/x-mdl-rxnfile';
+const SDF = 'chemical/x-sdf';
 const SMILES = 'chemical/x-daylight-smiles';
 const V3000 = { 'molfile-saving-mode': '3000' };
 /** Single MOL block with at least one non-zero z coordinate. */
@@ -36,7 +38,7 @@ function readable(e) {
 }
 
 /** Structures that must be read by toKet() instead of the engine directly. */
-export const needsOwnReader = (s) => isMrv(s) || isRxn(s) || isMol3d(s);
+export const needsOwnReader = (s) => isMrv(s) || isRxn(s) || isSdf(s) || isMol3d(s) || (typeof s === 'string' && isRenumbered(s));
 
 export class ChemicaServiceProvider {
   constructor() {
@@ -80,6 +82,8 @@ export class ChemicaServiceProvider {
       if (data.output_format === KET && needsOwnReader(struct)) return { struct: await this.toKet(struct, rest[0]), format: KET };
       if (name === 'convert' && data.output_format !== KET) {
         const reaction = await this.reactionFromKet(struct);
+        if (!reaction && data.output_format === SDF && typeof struct === 'string' && struct.trimStart().startsWith('{'))
+          return { struct: await this.toSdf(JSON.parse(struct), rest[0]), format: SDF };
         if (reaction) {
           const text = rxnText(reaction);
           if (data.output_format === RXN && rest[0]?.['molfile-saving-mode'] === '3000') return { struct: text, format: RXN };
@@ -90,8 +94,29 @@ export class ChemicaServiceProvider {
     return this.raw[name](data, ...rest);
   }
 
-  /** MRV, RXN or 3D MOL text -> KET, the editor's own format. */
+  /** KET -> SDF, one record per molecule entry, not per disconnected part. */
+  async toSdf(ket, options) {
+    let out = '';
+    for (const r of splitRecords(ket)) {
+      const mol = (await this.raw.convert({ struct: JSON.stringify(r.ket), output_format: MOL }, options)).struct;
+      out += formatRecord(mol, r.properties);
+    }
+    return out;
+  }
+
+  async readSdf(source, options) {
+    const records = parseSdf(source);
+    const kets = [];
+    for (const { mol } of records)
+      kets.push(JSON.parse(needsOwnReader(mol) ? await this.toKet(mol, options) : (await this.raw.convert({ struct: mol, output_format: KET }, options)).struct));
+    // R-group files carry numbered cross references that cannot be merged.
+    if (kets.length > 1 && !kets.every(canSplit)) return (await this.raw.convert({ struct: source, output_format: KET }, options)).struct;
+    return JSON.stringify(canSplit(kets[0]) ? joinRecords(kets, records) : kets[0]);
+  }
+
+  /** MRV, RXN, SDF or 3D MOL text -> KET, the editor's own format. */
   async toKet(source, options) {
+    if (isSdf(source)) return this.readSdf(source, options);
     let parsed;
     if (isMrv(source)) {
       parsed = parseMrv(source);
@@ -110,8 +135,7 @@ export class ChemicaServiceProvider {
       if (solid) {
         // SMILES states 3D stereo explicitly, and laying it out draws the matching wedges.
         if (solid.sgroups.length) this.onWarnings(['S-groups were not kept when flattening the 3D structure.']);
-        const smiles = (await this.raw.convert({ struct: mol3dText(solid), output_format: SMILES }, options)).struct.replace(/\s+\|.*$/s, '');
-        return (await this.raw.layout({ struct: smiles, output_format: KET }, options)).struct;
+        return JSON.stringify(await this.flatten(solid, options));
       }
       const noDrawing = atoms.length > 1 && (atoms.some((a) => !a.placed) || atoms.every((a) => a.x === atoms[0].x && a.y === atoms[0].y));
       const data = { struct: molText(parsed.graph), output_format: KET };
@@ -126,6 +150,40 @@ export class ChemicaServiceProvider {
       ...pluses.map(({ x, y }) => ({ type: 'plus', location: [x, y, 0], prop: {} })),
     );
     return JSON.stringify(ket);
+  }
+
+  /**
+   * 3D graph -> 2D KET. The way there is SMILES, which has no room for AND/OR
+   * groups, so their atoms travel marked with an otherwise impossible isotope.
+   */
+  async flatten(graph, options) {
+    const smilesOf = async (g) => (await this.raw.convert({ struct: mol3dText(g), output_format: SMILES }, options)).struct.replace(/\s+\|.*$/s, '');
+    const layout = async (smiles) => JSON.parse((await this.raw.layout({ struct: smiles, output_format: KET }, options)).struct);
+    const plain = await smilesOf(graph);
+    const grouped = graph.atoms.filter((a) => /^(RAC|REL)/.test(a.stereoGroup || ''));
+    if (!grouped.length) return layout(plain);
+
+    const lost = () => new ConversionError('The AND/OR stereo groups of this 3D structure cannot be kept');
+    const TAG = 500;
+    if (grouped.length > 400) throw lost();
+    const tags = new Map(grouped.map((a, i) => [a.id, TAG + i]));
+    const ket = await layout(await smilesOf({ ...graph, atoms: graph.atoms.map((a) => (tags.has(a.id) ? { ...a, props: { ...a.props, MASS: tags.get(a.id) } } : a)) }));
+    const atoms = Object.entries(ket).filter(([k]) => /^mol\d+$/.test(k)).flatMap(([, m]) => m.atoms || []);
+    let found = 0;
+    for (const a of atoms) {
+      if (!(a.isotope >= TAG)) continue;
+      const source = grouped[a.isotope - TAG];
+      if (!source || !a.stereoLabel) throw lost();
+      const [, kind, n] = /^(RAC|REL)(\d*)$/.exec(source.stereoGroup);
+      a.stereoLabel = `${kind === 'RAC' ? '&' : 'or'}${n || 1}`;
+      if (Number(source.props.MASS || 0)) a.isotope = Number(source.props.MASS);
+      else delete a.isotope;
+      found += 1;
+    }
+    // Marking must not have created or removed a stereocenter.
+    const centers = (plain.match(/\[[^\]]*@[^\]]*\]/g) || []).length;
+    if (found !== grouped.length || atoms.filter((a) => a.stereoLabel).length !== centers) throw lost();
+    return ket;
   }
 
   /** null when the drawing is not a simple one-arrow reaction */

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chemica v1.0.0</title>
+<title>Chemica</title>
 <!-- The only include a page needs -->
 <script src="../dist/chemica.js"></script>
 <style>
@@ -22,7 +22,7 @@
 </head>
 <body>
 <main>
-  <h1>Chemica v1.0.0</h1>
+  <h1>Chemica</h1>
   <div id="sketch"></div>
   <aside>
     <div class="row">
@@ -49,7 +49,7 @@
       try { await fn(); say(done); } catch (e) { say(e.message, true); }
     };
     const { exportFormats } = await editor.getSupportedFormats();
-    $('format').replaceChildren(...exportFormats.filter((f) => !/png|jpeg/.test(f)).map((f) => new Option(f, f, f === 'mrv', f === 'mrv')));
+    $('format').replaceChildren(...exportFormats.filter((f) => !/png|jpeg/.test(f)).map((f) => new Option(f, f, f === 'smiles', f === 'smiles')));
     $('get').onclick = run(async () => { $('text').value = await editor.exportStructure($('format').value); }, 'Exported');
     $('set').onclick = run(() => editor.importStructure(null, $('text').value), 'Loaded');
     $('clear').onclick = run(() => editor.clear(), 'Cleared');

@@ -8,10 +8,22 @@
  * The Marvin JS global names (ChemaxonMarvinJs, MarvinJSUtil) are provided as
  * aliases so existing pages keep working, unless the real ones are present.
  */
-const script = typeof document !== 'undefined' ? document.currentScript : null;
-const BASE = script?.src
-  ? new URL(script.src.replace(/[?#].*$/, '').replace(/(js\/client\/client|js\/marvinjslauncher|[^/]+)\.js$/, ''), document.baseURI).href
+/** Address of this file, however it was loaded. */
+function ownUrl() {
+  if (typeof document === 'undefined') return null;
+  if (document.currentScript?.src) return document.currentScript.src; // <script src>
+  if (import.meta.url) return import.meta.url; // chemica.mjs
+  // chemica.js loaded as a module: neither of the above exists there, but a
+  // stack trace names the file that is running.
+  const trace = /((?:https?|file|blob):[^\s()]+?\.m?js)(?:\?[^\s():]*)?(?::\d+)+/.exec(new Error().stack || '');
+  if (trace) return trace[1];
+  return [...document.querySelectorAll('script[type=module][src]')].map((s) => s.src).find((u) => /\/chemica\.js([?#]|$)/.test(u)) || null;
+}
+const own = ownUrl();
+const BASE = own
+  ? new URL(own.replace(/[?#].*$/, '').replace(/(js\/client\/client|js\/marvinjslauncher|[^/]+)\.m?js$/, ''), document.baseURI).href
   : null;
+const HOW = 'Pass the address of the folder that holds the contents of "dist", for example createEditor(element, "/chemica/") or <chemica-editor base="/chemica/">.';
 const TIMEOUT = 60000;
 
 const PROXIED = [
@@ -27,10 +39,24 @@ function find(target, what) {
   return el;
 }
 
+/** Safe to repeat if the editor was reloaded before it could answer. */
+const ONCE_ONLY = new Set(['pasteStructure']);
+
+/**
+ * Talks to the editor window. Browsers reload an <iframe> whenever it is moved
+ * in the page, so everything needed to continue afterwards is kept here: the
+ * drawing, the listeners, and what the page had set up.
+ */
 function connect(frame, origin) {
   let seq = 0;
+  let live = null; // the window that has answered; a new one after each reload
+  let started = false;
+  let snapshot = null;
   const pending = new Map();
   const callbacks = new Map();
+  const setup = []; // calls to repeat after a reload, in order
+  const waiting = [];
+
   window.addEventListener('message', (e) => {
     if (e.source !== frame.contentWindow || e.origin !== origin || e.data?.chemica !== 1) return;
     const m = e.data;
@@ -42,37 +68,115 @@ function connect(frame, origin) {
       else p.resolve(m.result);
     }
   });
-  return (method, args = [], fn) => new Promise((resolve, reject) => {
-    const id = (seq += 1);
+
+  const post = (message) => frame.contentWindow.postMessage({ chemica: 1, ...message }, origin);
+  const request = (method, args, callback, own = false) => new Promise((resolve, reject) => {
+    const message = { id: (seq += 1), method, args, callback };
+    pending.set(message.id, { resolve, reject, message, own });
+    post(message);
+  });
+  const isLive = () => live !== null && frame.contentWindow === live;
+
+  const failed = [];
+  frame.addEventListener('load', async () => {
+    const win = frame.contentWindow;
+    const superseded = () => frame.contentWindow !== win;
+    const unanswered = [...pending.values()];
+    pending.clear();
+    try {
+      await request('hello', [], undefined, true);
+      callbacks.set('snapshot', (ket) => { snapshot = ket; });
+      if (started) {
+        for (const c of setup) if (c.method !== 'setHighlight') await request(c.method, c.args, c.callback, true);
+        await request('restoreSnapshot', [snapshot], undefined, true);
+        for (const c of setup) if (c.method === 'setHighlight') await request(c.method, c.args, c.callback, true);
+      }
+      await request('keepSnapshot', [], 'snapshot', true);
+    } catch (e) {
+      if (!superseded()) failed.forEach((f) => f(e));
+      return;
+    }
+    if (superseded()) return;
+    live = win;
+    started = true;
+    for (const p of unanswered) {
+      if (p.own) continue;
+      if (ONCE_ONLY.has(p.message.method)) p.reject(new Error(`The editor was moved in the page while ${p.message.method} was running; please repeat it`));
+      else {
+        pending.set(p.message.id, p);
+        post(p.message);
+      }
+    }
+    waiting.splice(0).forEach((go) => go());
+  });
+
+  const up = () => new Promise((resolve, reject) => {
+    if (isLive()) resolve();
+    else {
+      waiting.push(resolve);
+      failed.push(reject);
+    }
+  });
+
+  /** Remembers a call that sets the editor up. A later call for the same thing replaces it. */
+  const remember = (entry, key) => {
+    const old = key === undefined ? -1 : setup.findIndex((s) => s.key === key);
+    if (old >= 0) setup.splice(old, 1);
+    setup.push({ ...entry, key });
+  };
+
+  const call = async (method, args = [], fn) => {
+    if (started && !frame.isConnected) throw new Error('Chemica: the editor is not in the page');
+    if (!isLive()) await up();
     let callback;
     if (fn) {
-      callback = `cb${id}`;
+      callback = `cb${(seq += 1)}`;
       callbacks.set(callback, fn);
     }
-    pending.set(id, { resolve, reject });
-    frame.contentWindow.postMessage({ chemica: 1, id, method, args, callback }, origin);
-  });
+    const result = await request(method, args, callback);
+    if (method === 'on') remember({ method, args, callback }, `on ${args[0]}`);
+    else if (method === 'setHighlight') remember({ method, args }, method);
+    else if (['addButton', 'addTemplate', 'addMolImportListener', 'setDisplaySettings'].includes(method)) remember({ method, args, callback });
+    return result;
+  };
+  return { call, up };
+}
+
+/**
+ * A bundler moves this file away from the editor files. Say so at once instead
+ * of waiting for an editor that cannot start.
+ */
+const checked = new Map();
+function checkFolder(base) {
+  if (new URL(base).origin !== window.location.origin) return null; // not readable from here
+  if (!checked.has(base)) {
+    checked.set(base, fetch(`${base}editor.html`).then(async (r) => r.ok && (await r.text()).includes('chemica-root'), () => true).then((ok) => {
+      if (ok) return;
+      checked.delete(base);
+      throw new Error(`Chemica: the editor files were not found in ${base}. ${HOW}`);
+    }));
+  }
+  return checked.get(base);
 }
 
 /** Inserts an editor into a <div>. Every method of the result returns a promise. */
 export async function createEditor(parent, url, settings) {
   const host = find(parent, 'element');
   const base = url ? new URL(String(url).replace(/\/?$/, '/'), document.baseURI).href : BASE;
-  if (!base) throw new Error('Chemica: pass the URL of the chemica folder as the second argument');
+  if (!base) throw new Error(`Chemica: the editor files were not found. ${HOW}`);
+  await checkFolder(base);
   const frame = document.createElement('iframe');
   frame.title = 'Chemical structure editor';
   frame.style.cssText = 'width:100%;height:100%;border:0;display:block';
   frame.allow = 'clipboard-read; clipboard-write';
-  const loaded = new Promise((resolve) => {
-    frame.addEventListener('load', resolve, { once: true });
-  });
+  const { call, up } = connect(frame, new URL(base).origin);
+  let timer;
+  const first = up();
   frame.src = new URL('editor.html', base).href;
   host.append(frame);
-  const call = connect(frame, new URL(base).origin);
-  let timer;
   try {
     await Promise.race([
-      loaded.then(() => call('hello')),
+      first,
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error(`Chemica: no answer from ${frame.src}`)), TIMEOUT);
       }),

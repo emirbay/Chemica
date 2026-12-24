@@ -128,7 +128,8 @@ function parseBond(b) {
 }
 
 function parseAtom(rec, warnings) {
-  const a = { id: rec.id, x: 0, y: 0, z: 0, label: rec.elementType || 'C', props: {} };
+  if (!rec.elementType) throw new ConversionError(`MRV: the file is damaged: atom ${rec.id} has no element`);
+  const a = { id: rec.id, x: 0, y: 0, z: 0, label: rec.elementType, props: {} };
   if (rec.x3 !== undefined && rec.y3 !== undefined && rec.z3 !== undefined) a.xyz = ['x3', 'y3', 'z3'].map((k) => num(rec[k], 'coordinate'));
   if (rec.x2 !== undefined && rec.y2 !== undefined) {
     a.x = num(rec.x2, 'coordinate');
@@ -271,6 +272,13 @@ function readMolecule(molEl, warnings) {
   const expand = (ids) => ids.flatMap((id) => (expansion.has(id) ? expand(expansion.get(id)) : [id]));
   for (const s of g.sgroups) s.atoms = [...new Set(expand(s.atoms))];
 
+  const have = new Set(g.atoms.map((a) => a.id));
+  if (have.size !== g.atoms.length) throw new ConversionError('MRV: the file is damaged: two atoms have the same id');
+  for (const id of [...g.bonds.flatMap((b) => b.refs), ...g.sgroups.flatMap((s) => s.atoms)])
+    if (!have.has(id)) throw new ConversionError(`MRV: the file is damaged: atom ${id} is missing`);
+  if (g.bonds.some((b) => b.cfg) && g.atoms.some((a) => a.placed) && !g.atoms.every((a) => a.placed))
+    throw new ConversionError('MRV: the file is damaged: some atoms have no position, so the wedge bonds cannot be read');
+
   // V3000 has no plain hydrogen count. It matters only where the count cannot
   // be derived from normal valence, i.e. metals and metalloids.
   for (const a of g.atoms) {
@@ -305,7 +313,7 @@ function v30(line) {
 
 export function graphToCtab(g) {
   const index = new Map(g.atoms.map((a, i) => [a.id, i + 1]));
-  if (index.size !== g.atoms.length) throw new ConversionError('MRV: duplicate atom id');
+  if (index.size !== g.atoms.length) throw new ConversionError('The file is damaged: two atoms have the same number');
   const at = (id) => {
     const i = index.get(id);
     if (!i) throw new ConversionError(`MRV: reference to missing atom "${id}"`);
@@ -425,14 +433,20 @@ const PARENTS = {
   atom: ['atomarray'], bond: ['bondarray'],
 };
 
+const KNOWN = {
+  atom: /^(id|elementType|x2|y2|x3|y3|z3|formalCharge|isotope|radical|hydrogenCount|rgroupRef|sgroupRef|sgroupAttachmentPoint|attachmentPoint|attachmentOrder|attachmentOrders|residue\w+|lonePair|reactionStereo|title|convention|occupancy|spinMultiplicity|mrv\w+)$/i,
+  bond: /^(id|atomRefs2|order|queryType|convention|title|topology|mrv\w+)$/i,
+};
+const damaged = (what) => {
+  throw new ConversionError(`MRV: the file is damaged: ${what}`);
+};
+
 /**
  * Structure data in a place where it would not be read means a damaged file.
  * Unknown elements are fine for annotation, but not where structure is expected.
  */
-function checkStructure(all) {
-  const damaged = (what) => {
-    throw new ConversionError(`MRV: the file is damaged: ${what}`);
-  };
+function checkStructure(all, warnings) {
+  const looseText = (e) => Array.from(e.childNodes).some((n) => (n.nodeType === 3 || n.nodeType === 4) && n.nodeValue.trim());
   for (const e of all) {
     const name = e.localName.toLowerCase();
     if (name === 'sgroupatom') continue; // older Marvin files; the group's atoms are listed as usual too
@@ -441,7 +455,17 @@ function checkStructure(all) {
     if (!PARENTS[name] && ['mchemicalstruct', 'reactantlist', 'agentlist', 'productlist', 'atomarray', 'bondarray'].includes(parent)) damaged(`unexpected <${e.localName}>`);
     if (parent === 'molecule' && !PARENTS[name] && /arr|atom|bond|mol/.test(name) && name !== 'attachmentpointarray') damaged(`unexpected <${e.localName}>`);
     if (parent === 'reaction' && !PARENTS[name] && /list|react|prod|agent|mol/.test(name) && name !== 'reactionsign') damaged(`unexpected <${e.localName}>`);
-    if (parent === 'mdocument' && name !== 'mchemicalstruct' && /chem|struct/.test(name)) damaged(`unexpected <${e.localName}>`);
+    // MDocument holds the structure and drawing objects, all named M..., plus properties
+    if (parent === 'mdocument' && name !== 'mchemicalstruct' && (!/^(m[a-z]+|propertylist)$/.test(name) || /^mol|chem|struct/.test(name))) damaged(`unexpected <${e.localName}>`);
+    if ((['atomarray', 'bondarray', 'molecule', 'reaction', 'mchemicalstruct'].includes(name) || /list$/.test(name) && PARENTS[name]) && looseText(e)) damaged(`text inside <${e.localName}>`);
+
+    const attributes = Array.from(e.attributes).filter((a) => !a.name.startsWith('xmlns') && a.value.trim());
+    if (name === 'atomarray' && attributes.length && !e.getAttribute('atomID')?.trim()) damaged('atoms without ids');
+    if (name === 'bondarray' && attributes.length) damaged('bonds in an unknown notation');
+    if (name === 'molecule' && attributes.some((a) => /^(atomID|elementType|[xyz][23]|atomRefs2)$/i.test(a.name))) damaged('atoms outside <atomArray>');
+    const known = KNOWN[name === 'atomarray' ? 'atom' : name];
+    const odd = known && attributes.find((a) => a.name !== 'atomID' && !known.test(a.name));
+    if (odd) warnings.push(`Unknown property "${odd.name}" of <${e.localName}> was ignored.`);
   }
 }
 
@@ -456,14 +480,19 @@ export function parseMrv(source) {
   const warnings = [];
   const structs = all.filter((e) => e.localName === 'MChemicalStruct');
   if (!structs.length && !all.some((e) => e.localName === 'MDocument')) throw new ConversionError('MRV: no MChemicalStruct element found');
-  checkStructure(all);
+  checkStructure(all, warnings);
   if (all.some((e) => /^(MTextBox|MPolyline|MRectangle|MEllipse)$/.test(e.localName))) warnings.push('Text boxes and drawn shapes were not imported.');
 
   const reactions = structs.flatMap((s) => kids(s, 'reaction'));
   const loose = structs.flatMap((s) => kids(s, 'molecule')).map((m) => readMolecule(m, warnings));
   if (reactions.length > 1 || (reactions.length && loose.some((g) => g.atoms.length)))
     throw new ConversionError('MRV: more than one reaction, or a reaction mixed with separate molecules, is not supported');
-  if (!reactions.length) return { graph: mergeGraphs(loose), warnings };
+  if (!reactions.length) {
+    const graph = mergeGraphs(loose);
+    if (!graph.atoms.length && all.some((e) => /^M[A-Z]/.test(e.localName) && !/^(MDocument|MChemicalStruct)$/.test(e.localName)))
+      throw new ConversionError('MRV: the file holds only text or shapes, no structure');
+    return { graph, warnings };
+  }
 
   const r = reactions[0];
   const side = (name) => kids(r, name).flatMap((l) => kids(l, 'molecule')).map((m) => readMolecule(m, warnings)).filter((g) => g.atoms.length);
@@ -565,6 +594,24 @@ function readCtab(lines, prefix) {
     }
   }
   return g;
+}
+
+/**
+ * V3000 numbers its atoms and bonds explicitly, in any order and with gaps. The
+ * engine ignores the numbers and counts lines, which connects the wrong atoms.
+ */
+export function isRenumbered(source) {
+  if (!/^M {2}V30 BEGIN ATOM/m.test(source)) return false;
+  let next = 0;
+  for (const l of logicalLines(source)) {
+    if (/^BEGIN (ATOM|BOND)$/.test(l)) next = 1;
+    else if (/^END (ATOM|BOND)$/.test(l)) next = 0;
+    else if (next) {
+      if (parseInt(l, 10) !== next) return true;
+      next += 1;
+    }
+  }
+  return false;
 }
 
 /** V3000 MOL or RXN text -> { graph } or { reaction } */

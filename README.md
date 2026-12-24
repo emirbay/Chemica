@@ -7,6 +7,10 @@ The drawing engine is [Ketcher](https://github.com/epam/ketcher) with Indigo (Ap
 
 ## Try it
 
+**[Live demo](https://chemica-modeler.netlify.app)**
+
+Or run it locally:
+
 ```
 npm start          # then open http://localhost:8080
 ```

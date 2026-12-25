@@ -75,7 +75,7 @@ Plug-ins for a structure editor item and for pictures in reports are in [`apex_p
 | `on` / `off`: `molchange`, `selectionchange`, `undo`, `redo`; `addMolImportListener` | Works |
 | `getSelection`, `setSelection`, `addButton`, `addTemplate` | Works |
 | `setHighlight` | Works with `indexes`; `uids` is rejected |
-| `new marvin.ImageExporter(...).render()` | Works for PNG, JPEG and SVG |
+| `new marvin.ImageExporter(...).render()` | Works for PNG, JPEG and SVG. Damaged files are refused, as in the editor |
 | `ImageExporter.molToDataUrl()` / `mrvToDataUrl()` | **Not supported** (synchronous). Use `render()` |
 | `new marvin.Sketch('id')` directly in a page | **Not supported**. Use `createEditor` |
 | `setDisplaySettings` | Works: `carbonLabelVisible`, `cpkColoring`, `implicitHydrogen`, `valenceErrorVisible`, `atomIndicesVisible` (numbering differs from Marvin), `chiralFlagVisible`, `backgroundColor`, `toolbars: 'reporting'` (view only). Other settings are accepted but do nothing, with a console warning |
@@ -97,6 +97,10 @@ const losses = await editor.getExportWarnings('mol');   // [] when nothing is lo
 A double bond whose E/Z geometry the source does not state, such as `CC=CC`, is drawn crossed and stays unspecified in every format. A stated geometry (`C/C=C/C`) is drawn and kept. This holds for SMILES, InChI and files without coordinates; in a file with coordinates the drawing states the geometry. A wavy bond likewise means "unknown" and never becomes a definite stereocenter.
 
 Plain SMILES and SMARTS are written without the cis or trans of double bonds in rings of eight or more atoms. Exporting such a drawing shows a notice; use `cxsmiles`, `mol` or `mrv` to keep it.
+
+### Aromatic N-H
+
+An aromatic ring such as pyrrole, imidazole or pyridone does not show which nitrogen has the hydrogen, and most programs cannot read it from MOL or MRV. A drawing with such a ring is therefore written with single and double bonds in MOL, RXN, SDF, RDF and MRV. Other drawings, such as benzene and pyridine, are written as drawn.
 
 ### SDF
 

@@ -12,6 +12,7 @@ import { StandaloneStructServiceProvider } from 'ketcher-standalone/dist/binaryW
 import { ConversionError, as3d, isMrv, isRenumbered, mol3dText, parseMrv, parseV3000, molText, rxnText } from './mrv.js';
 import { canSplit, formatRecord, isSdf, joinRecords, parseSdf, splitRecords } from './sdf.js';
 import { assignRoles, layOutReaction } from './reaction.js';
+import { placeDoubleBonds } from './kekule.js';
 import { keepAlive } from './worker.js';
 import { hasOpenBonds, hasRingGeometry, isStacked, markOpenBonds, withoutExtras } from './openbonds.js';
 
@@ -23,6 +24,7 @@ const KET = 'chemical/x-indigo-ket';
 const MOL = 'chemical/x-mdl-molfile';
 const RXN = 'chemical/x-mdl-rxnfile';
 const SDF = 'chemical/x-sdf';
+const RDF = 'chemical/x-rdf';
 const SMILES = 'chemical/x-daylight-smiles';
 /** The engine's usual layout draws large rings as regular polygons, which turns a trans double bond in the ring into cis. The "smart" one does not. */
 const KEEP_RINGS = { 'smart-layout': true };
@@ -37,7 +39,7 @@ const isMol3d = (s) => {
 const isInchi = (s) => typeof s === 'string' && s.trimStart().startsWith('InChI=');
 const isKet = (s) => typeof s === 'string' && s.trimStart().startsWith('{');
 /** One line that is not another format: SMILES, CXSMILES, reaction SMILES or SMARTS. CDX in base64 is far longer than its first line suggests, and starts with VjCD. */
-const isLine = (s) => typeof s === 'string' && !/[\r\n]/.test(s.trim()) && !/^\s*([<{$]|InChI=|VjCD)/.test(s);
+export const isLine = (s) => typeof s === 'string' && !/[\r\n]/.test(s.trim()) && !/^\s*([<{$]|InChI=|VjCD)/.test(s);
 const isRxn = (s) => typeof s === 'string' && s.trimStart().startsWith('$RXN');
 
 /** The engine writes "either" on a double bond as 4 in V2000; the format says 3, and 4 is for wavy single bonds. */
@@ -61,6 +63,19 @@ const isUnplacedMol = (s) => {
 };
 /** The engine lays these out by itself, without saying so. */
 const isUnplacedCml = (s) => typeof s === 'string' && /<(cml|molecule)\b/.test(s) && /<atom\b/.test(s) && !/\bx[23]\s*=|<coordinate/.test(s) && !isMrv(s);
+
+/**
+ * KET for writing as MOL, RXN, SDF or MRV: rings such as pyrrole, where the
+ * hydrogen would be lost, get single and double bonds. Others stay as drawn.
+ */
+export function stateHydrogens(text) {
+  if (!/"type":\s*4\b/.test(text)) return { text, stated: true };
+  const ket = JSON.parse(text);
+  const before = JSON.stringify(ket);
+  const stated = placeDoubleBonds(ket);
+  const after = JSON.stringify(ket);
+  return { text: stated && after !== before ? after : text, stated };
+}
 
 /** Structures that must be read by toKet() instead of the engine directly. */
 export const needsOwnReader = (s) => isMrv(s) || isRxn(s) || isSdf(s) || isMol3d(s) || isUnplacedMol(s) || (typeof s === 'string' && isRenumbered(s));
@@ -102,6 +117,7 @@ export class ChemicaServiceProvider {
   }
 
   async dispatch(name, data, rest) {
+    if (name === 'convert' && [MOL, RXN, SDF, RDF].includes(data?.output_format) && isKet(data.struct)) data = { ...data, struct: stateHydrogens(data.struct).text };
     const struct = data?.struct;
     if (name === 'convert' || name === 'layout') {
       if (data.output_format === KET && needsOwnReader(struct)) return { struct: await this.toKet(struct, rest[0]), format: KET };
@@ -124,7 +140,6 @@ export class ChemicaServiceProvider {
         }
       }
     }
-    if (name === 'generateImageAsBase64' && (isLine(data) || isInchi(data))) return this.raw[name](await this.layOut(data), ...rest);
     if (name === 'getInChIKey') {
       // Refuses a wavy bond drawn from an atom that is not a stereocenter; the conversion does not.
       return this.raw[name](data, ...rest).catch(async (e) => {
@@ -134,7 +149,12 @@ export class ChemicaServiceProvider {
     }
     if ((name === 'layout' || name === 'clean') && isKet(struct) && hasRingGeometry(JSON.parse(struct))) rest = [{ ...rest[0], ...KEEP_RINGS }, ...rest.slice(1)];
     const result = await this.raw[name](data, ...rest);
-    if (name === 'convert' && [MOL, RXN, 'chemical/x-rdf'].includes(data.output_format)) return { ...result, struct: fixEither(result.struct) };
+    if (name === 'dearomatize' && data.output_format === KET) {
+      const ket = JSON.parse(result.struct);
+      placeDoubleBonds(ket, true); // what the engine left aromatic
+      return { ...result, struct: JSON.stringify(ket) };
+    }
+    if (name === 'convert' && [MOL, RXN, RDF].includes(data.output_format)) return { ...result, struct: fixEither(result.struct) };
     return result;
   }
 
@@ -275,6 +295,7 @@ export class ChemicaServiceProvider {
   /** Current drawing as { graph } or { reaction }. */
   read(ket) {
     return this.exclusive(async () => {
+      ket = stateHydrogens(ket).text;
       const reaction = await this.reactionFromKet(ket);
       if (reaction) return { reaction };
       return parseV3000((await this.raw.convert({ struct: ket, output_format: MOL }, V3000)).struct);

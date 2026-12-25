@@ -20,7 +20,7 @@ startBridge(ready);
 const bars = createBars(document.getElementById('chemica-root'));
 installGate(provider, (text) => bars.notice(text));
 
-const ImageExporter = makeImageExporter(provider);
+const ImageExporter = makeImageExporter(provider, ready);
 const SketchStatics = {
   isSupported: () => true,
   license() {},

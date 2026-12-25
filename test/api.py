@@ -157,6 +157,23 @@ with sync_playwright() as p:
     check('wavy and crossed bonds stay unknown', all('@' not in x[0] and '/' not in x[0] and x[1] == key(Chem.MolFromSmiles(q)) and 'STEABS' not in x[2] for x, q in zip(r, ['CC(N)O', 'CC=CC', 'CC=CC'])), r)
     r = J("async()=>{const o=[];for(const t of ['C1/C=C/CCCCCCCCC1','CC=CC','C1CC=CCC1']){await s.importStructure('smiles',t);o.push((await s.getExportWarnings('smiles')).length,(await s.getExportWarnings('cxsmiles')).length)}return o}"); check('SMILES warns about cis/trans in large rings', r == [1, 0, 0, 0, 0, 0], r)
     J("()=>s.importStructure('smiles','CCO')")
+    # --- aromatic rings with a hydrogen on nitrogen, in every format other programs read
+    cases = ['c1cc[nH]c1', 'c1c[nH]cn1', 'c1ccc2[nH]ccc2c1', 'c1ccc2[nH]cnc2c1', 'c1nnn[nH]1', 'O=c1cc[nH]cc1', 'O=c1[nH]cnc2ccccc12', 'N=c1scc[nH]1', 'O=c1cc[nH]c(=O)[nH]1', 'c1cc[nH]c1*', 'c1cc[nH]c1.*', 'C[n+]1cc[nH]c1', 'c1c[nH+]c[nH]1', 'c1cc[pH]c1', '[cH-]1cccc1.[Na+]', 'CC=Cc1c[nH]c([C@H](F)Cl)n1', 'c1ccncc1.c1cc[nH]c1', 'C1=CC=CC=C1c1ccc[nH]1']; bad = []
+    for smi in cases:
+        want = key(Chem.MolFromSmiles(smi)); J("t=>s.importStructure('smiles',t)", smi)
+        bad += [(smi, f) for f in ('mol', 'mol:V3', 'sdf', 'mrv') if key(rd[f](J("f=>s.exportStructure(f)", f))) != want]
+    r = J("async()=>{const o=[];for(const t of ['c1ccncc1','c1ccccc1']){await s.importStructure('smiles',t);o.push(/^ +1 +2 +4 /m.test(await s.exportStructure('mol')))}await s.importStructure('smiles','O=c1cc[nH]cc1');await s.dearomatize();o.push(await s.exportStructure('smiles'));return o}")
+    check(f'aromatic N-H: {len(cases)} molecules readable in MOL, SDF and MRV', not bad, bad); check('aromatic N-H: other rings stay as drawn, dearomatize works with C=O', r[:2] == [True, True] and 'c' not in r[2] and key(Chem.MolFromSmiles(r[2])) == key(Chem.MolFromSmiles('O=c1cc[nH]cc1')), r)
+    # --- pictures refuse what the editor refuses
+    import random as _r; _r.seed(7); good = [J("async t=>{await s.importStructure('smiles',t[0]);return s.exportStructure(t[1])}", q) for q in (['CCCl', 'mol'], ['c1cc[nH]c1', 'mol:V3'], ['C[C@H](N)C(=O)O', 'mrv'])] + ['CC(=O)Oc1ccccc1C(=O)O']; dmg = [good[0].replace('  3  2  0', '  3  1  0'), good[0].replace('  2  3  1', '  2  9  1'), 'CC(=O)Oc1ccccc1C(=O', 'CC[N', '<cml/>', good[2].replace('y2="-', 'y2="-99999', 1)]
+    for t in good:
+        for _ in range(40):
+            i = _r.randrange(len(t)); dmg.append([t[:i], t[:i] + _r.choice('0129 (Cx<') + t[i + 1:], '\n'.join(q for j, q in enumerate(t.split('\n')) if j != i % (t.count('\n') + 1))][_r.randrange(3)])
+    dmg = [t for t in dmg if t.strip()]; r = J("async l=>{const m=await MarvinJSUtil.getPackage('sketch'),x=new m.ImageExporter({imageType:'image/svg'}),o=[];for(const t of l)o.push([await s.importStructure(null,t).then(()=>1,e=>e.message),await x.render(t).then(()=>1,e=>e.message)]);return o}", dmg)
+    bad = [(t[-200:], q) for t, q in zip(dmg, r) if (q[0] == 1) != (q[1] == 1)]; check(f'pictures: {len(dmg)} damaged files treated as in the editor', not bad and [q[1] == 1 for q in r[:4]] == [False] * 4, (len(bad), bad[:2]))
+    J("()=>s.importStructure('smiles','CCO')"); T0 = good[0].split('\n'); T1 = [*T0[:4], T0[4][:63] + '  9' + T0[4][66:], *T0[5:]]; T2 = [*T0[:7], '  1  2  0  0', *T0[8:]]
+    r = J("async l=>{const o=[];for(const t of l){o.push(await s.importStructure('mol',t).then(()=>'accepted',e=>e.message),await s.exportStructure('smiles'))}await s.importStructure('smiles','CCN');o.push(await s.exportStructure('smiles'));return o}", ['\n'.join(T1), '\n'.join(T2)])
+    check('a file with values that cannot be drawn is refused and breaks nothing', 'damaged' in r[0] and 'damaged' in r[2] and r[1] == r[3] == 'CCO' and r[4] == 'CCN', r)
     # --- moving the editor in the page
     pm = ctx.new_page(); pm.goto(H + '/test/other.html'); pm.add_script_tag(url=H + '/dist/chemica.js')
     r = pm.evaluate("""async()=>{document.body.innerHTML='<div id=A style="height:400px"></div><div id=B style="height:400px"></div>';const el=document.createElement('chemica-editor');A.append(el);const e=await el.ready;let n=0,b=0;const wait=t=>new Promise(r=>setTimeout(r,t));

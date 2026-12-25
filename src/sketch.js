@@ -2,10 +2,9 @@
  * The editor object handed to host pages. Method names, arguments, promise
  * behaviour and events follow the published Marvin JS API reference.
  */
-import { KetSerializer, prepareStructToRender, Vec2 } from 'ketcher-core';
+import { KetSerializer, prepareStructToRender, Struct, Vec2 } from 'ketcher-core';
 import { inspect, stereoLosses } from './gate.js';
 import { isMrv, toMrv, ConversionError } from './mrv.js';
-import { needsOwnReader } from './service.js';
 import { svgToRaster, prepareSvg } from './image.js';
 
 const EXPORTS = {
@@ -52,6 +51,14 @@ const warnOnce = (() => {
 })();
 
 const isBlank = (s) => typeof s !== 'string' || !s.trim();
+
+/** Rejects damaged text; true if it is a valid file without a structure. */
+function isEmptyFile(format, source) {
+  const f = format ? String(format).toLowerCase() : null;
+  if (f && !IMPORTS.includes(f.split(':')[0])) throw new Error(`Import format "${format}" is not supported`);
+  if (f === 'mrv' && !isMrv(source)) throw new ConversionError('MRV: no MChemicalStruct element found');
+  return inspect(f, source);
+}
 
 export class Sketch {
   #k;
@@ -193,14 +200,6 @@ export class Sketch {
     }
   }
 
-  /** Rejects damaged text; true if it is a valid file without a structure. */
-  #isEmptyFile(format, source) {
-    const f = format ? String(format).toLowerCase() : null;
-    if (f && !IMPORTS.includes(f.split(':')[0])) throw new Error(`Import format "${format}" is not supported`);
-    if (f === 'mrv' && !isMrv(source)) throw new ConversionError('MRV: no MChemicalStruct element found');
-    return inspect(f, source);
-  }
-
   /** Reads text completely before anything is shown; an unexplained empty result is an error. */
   async #parse(source) {
     this.#provider.lastError = null;
@@ -214,11 +213,29 @@ export class Sketch {
     return struct;
   }
 
+  /** If drawing fails halfway, the old drawing goes back; otherwise every later change would fail as well. */
+  #replace(struct) {
+    const { editor } = this.#k;
+    const old = editor.struct();
+    try {
+      editor.struct(struct);
+    } catch (e) {
+      editor.render.setMolecule(old);
+      throw new Error(`The structure could not be drawn: ${e?.message || e}`, { cause: e });
+    }
+  }
+
+  /** The text as the editor understands it, in its own format. The drawing is not touched. */
+  async read(format, source) {
+    if (isBlank(source) || isEmptyFile(format, source)) return new KetSerializer().serialize(new Struct());
+    return new KetSerializer().serialize(await this.#parse(source));
+  }
+
   /** From here on nothing waits, so clear() cannot slip in between. */
   #show(struct) {
     const { editor } = this.#k;
     this.#dropTool();
-    editor.struct(struct);
+    this.#replace(struct);
     editor.zoomAccordingContent(struct);
     editor.centerStruct();
     editor.selection(null);
@@ -228,7 +245,7 @@ export class Sketch {
     const epoch = this.#epoch;
     return this.#queue(async () => {
       if (epoch !== this.#epoch) return;
-      if (isBlank(source) || this.#isEmptyFile(format, source)) {
+      if (isBlank(source) || isEmptyFile(format, source)) {
         this.#wipe();
         return;
       }
@@ -242,7 +259,7 @@ export class Sketch {
   pasteStructure(format, source, _options) {
     const epoch = this.#epoch;
     return this.#queue(async () => {
-      if (epoch !== this.#epoch || isBlank(source) || this.#isEmptyFile(format, source)) return;
+      if (epoch !== this.#epoch || isBlank(source) || isEmptyFile(format, source)) return;
       const struct = await this.#parse(source);
       if (epoch !== this.#epoch) return;
       if (this.isEmpty()) this.#show(struct);
@@ -263,7 +280,7 @@ export class Sketch {
     added.atoms.forEach((a) => { a.pp = a.pp.add(by); });
     added.rxnPluses.forEach((o) => { o.pp = o.pp.add(by); });
     added.rxnArrows.forEach((o) => { o.pos = o.pos.map((p) => p.add(by)); });
-    editor.struct(added.mergeInto(editor.struct().clone()));
+    this.#replace(added.mergeInto(editor.struct().clone()));
     editor.selection(null);
   }
 
@@ -518,7 +535,7 @@ export async function renderImage(service, struct, kind, settings = {}) {
 }
 
 /** marvin.ImageExporter equivalent. */
-export const makeImageExporter = (provider) =>
+export const makeImageExporter = (provider, ready) =>
   class ImageExporter {
     constructor(params = {}) {
       this.params = params;
@@ -528,8 +545,8 @@ export const makeImageExporter = (provider) =>
       const { imageType = 'image/png', settings = {}, inputFormat } = this.params;
       const kind = EXPORTS[imageType.toLowerCase()];
       if (!['png', 'jpeg', 'svg'].includes(kind)) throw new Error(`Image type "${imageType}" is not supported`);
-      if (inputFormat && !IMPORTS.includes(inputFormat.toLowerCase())) throw new Error(`Input format "${inputFormat}" is not supported`);
-      const text = needsOwnReader(source) ? await provider.exclusive(() => provider.toKet(source)) : source;
+      // Read as the editor reads it: a wrong picture is worse than none.
+      const text = await (await ready).read(inputFormat, source);
       return renderImage(provider.service, text, kind, { width: 200, height: 200, ...settings });
     }
 

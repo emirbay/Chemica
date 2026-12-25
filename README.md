@@ -108,6 +108,7 @@ await editor.validateStructure({ show: 'problems' });  // the same, but only if 
 | `INVALID_AROMATICITY` | An aromatic ring cannot exist as drawn, or needs a hydrogen that is not stated |
 | `DUPLICATE_ATOM_MAP` | A map number is used twice in a molecule, or twice on one side of a reaction |
 | **Warnings** | |
+| `UNUSUAL_VALENCE` | A metal has an unusual number of bonds. How many a metal may have is not a settled rule, so this is never an error |
 | `UNUSUAL_CHARGE`, `RADICAL` | A charge that is rare for the element, equal charges on neighbours, an unpaired electron |
 | `QUESTIONABLE_AROMATICITY` | A single aromatic ring without 4n+2 electrons |
 | `UNDEFINED_STEREOCENTER`, `UNDEFINED_DOUBLE_BOND` | The configuration is not stated |
@@ -116,9 +117,10 @@ await editor.validateStructure({ show: 'problems' });  // the same, but only if 
 | `DISCONNECTED_FRAGMENT` | A separate organic part that does not look like a salt |
 | `UNBALANCED_CHARGE` | The charges of separate parts do not add up to zero |
 | `QUERY_FEATURE` | Query atoms or bonds: a search, not one compound |
+| `THREE_D_COORDINATES` | The drawing has 3D coordinates and is shown as a flat projection. Stereochemistry and crossing bonds are then not checked, since both follow from the coordinates |
 | `IMPORT_INFORMATION_LOST`, `EXPORT_INFORMATION_LOST` | Something in the opened file could not be kept, or the named format cannot store it |
 
-It finds likely mistakes, not all of them. It runs in the browser, so a database still needs its own validation.
+Dative (coordination) and hydrogen bonds use up no valence, so a metal complex such as vitamin B12 is read as drawn. It finds likely mistakes, not all of them. It runs in the browser, so a database still needs its own validation.
 
 ### Molecular properties
 

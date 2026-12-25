@@ -7,7 +7,7 @@
  *  - polar surface area: P. Ertl, B. Rohde, P. Selzer, J. Med. Chem. 2000, 43, 3714 (N and O only)
  * The patterns below are taken from RDKit (BSD licence, see LICENSE-rdkit.txt).
  */
-import { engineText, flatten, numbers, ringBonds } from './check.js';
+import { engineText, flatten, MAIN_GROUP, numbers, ringBonds } from './check.js';
 import { markAromatic } from './aromatic.js';
 import { placeDoubleBonds } from './kekule.js';
 import { compile } from './smarts.js';
@@ -243,7 +243,8 @@ export async function molecularProperties(struct, engine) {
   if (mol.g.bonds.some((b) => b.type >= 5 && b.type <= 8)) throw new Error('The drawing has query bonds, so it is not one compound.');
 
   const text = engineText(mol.g);
-  const wrong = numbers((await engine.check(text, ['valence'])).valence);
+  // A metal's number of bonds is not a settled rule, and does not stop the arithmetic.
+  const wrong = numbers((await engine.check(text, ['valence'])).valence).filter((i) => MAIN_GROUP.test(mol.g.atoms[i]?.label));
   if (wrong.length) throw new Error(`Atom ${wrong[0] + 1} has an impossible number of bonds. Use Check Structure to see it.`);
   const mass = await engine.calculate(text, ['molecular-weight', 'monoisotopic-mass']);
 

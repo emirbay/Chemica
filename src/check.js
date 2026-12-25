@@ -15,14 +15,19 @@ const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eig
 const nameOf = (label) => NAMES[label] || label;
 const isElement = (a) => !a.query && /^[A-Z][a-z]?$/.test(a.label);
 const HALOGEN = /^(F|Cl|Br|I|At)$/;
-const NONMETAL = /^(H|B|C|N|O|F|Si|P|S|Cl|As|Se|Br|Te|I|At)$/;
-const signed = (c) => `${c > 0 ? '+' : '−'}${Math.abs(c) > 1 ? Math.abs(c) : ''}`;
+const DATIVE = 9;
+const HYDROGEN_BOND = 10;
+const NO_VALENCE = [DATIVE, HYDROGEN_BOND]; // bonds that do not use up a valence
+/** Elements whose number of bonds follows a settled rule. */
+export const MAIN_GROUP = /^(H|B|C|N|O|F|Si|P|S|Cl|As|Se|Br|Te|I|At)$/;
+const NONMETAL = MAIN_GROUP;
+const signed = (c) => `${c > 0 ? '+' : '−'}${Math.abs(c)}`;
 
 /** The drawing as plain lists, atoms and bonds in the order the page counts them. */
 export function flatten(struct) {
   const index = new Map([...struct.atoms.keys()].map((id, i) => [id, i]));
   const atoms = [...struct.atoms.values()].map((a) => ({
-    label: a.label, x: a.pp.x, y: a.pp.y, charge: a.charge || 0, radical: a.radical || 0, isotope: a.isotope || 0, map: a.aam || 0,
+    label: a.label, x: a.pp.x, y: a.pp.y, z: a.pp.z || 0, charge: a.charge || 0, radical: a.radical || 0, isotope: a.isotope || 0, map: a.aam || 0,
     implicitHCount: a.implicitHCount ?? undefined, valence: a.explicitValence >= 0 ? a.explicitValence : undefined, fragment: a.fragment,
     query: Boolean(a.atomList || a.pseudo || a.rglabel || /^(R#|A|AH|Q|QH|X|XH|M|MH|\*|R|LP)$/.test(a.label)),
     asks: Boolean(a.atomList || /^(A|AH|Q|QH|X|XH|M|MH|\*)$/.test(a.label) || a.ringBondCount || a.substitutionCount || a.unsaturatedAtom || a.hCount
@@ -44,11 +49,12 @@ export function engineText({ atoms, bonds }) {
     mol0: {
       type: 'molecule',
       atoms: atoms.map((a, i) => (isElement(a) ? {
-        label: a.label, location: [a.x, -a.y, 0],
+        label: a.label, location: [a.x, -a.y, a.z],
         ...(a.charge && { charge: a.charge }), ...(a.radical && { radical: a.radical }), ...(a.isotope && { isotope: a.isotope }),
         ...(a.implicitHCount !== undefined && { implicitHCount: a.implicitHCount }), ...(a.valence !== undefined && { explicitValence: a.valence }),
-      } : { label: 'At', isotope: 100 + (i % 800), location: [a.x, -a.y, 0] })),
-      bonds: bonds.map((b) => ({ type: b.type <= 4 ? b.type : 1, atoms: b.atoms, ...(b.stereo && { stereo: b.stereo }) })),
+      } : { label: 'At', isotope: 100 + (i % 800), location: [a.x, -a.y, a.z] })),
+      // Dative and hydrogen bonds are kept: the engine knows they add no valence.
+      bonds: bonds.map((b) => ({ type: b.type <= 4 || NO_VALENCE.includes(b.type) ? b.type : 1, atoms: b.atoms, ...(b.stereo && { stereo: b.stereo }) })),
     },
   });
 }
@@ -124,14 +130,22 @@ export async function checkStructure(struct, ask, { imported = [], exported = []
 
   if (atoms.length) {
     const found = await ask(engineText(g), ['valence', 'stereo']);
+    // A structure from the 3D library: the picture is a flat projection of it.
+    const solid = atoms.some((a) => Math.abs(a.z) > 1e-6);
+    if (solid) warn('THREE_D_COORDINATES', [], 'This drawing has 3D coordinates and is shown as a flat projection. Bonds cross each other, and the stereochemistry is in the coordinates rather than in wedge bonds, so neither is checked here.');
     const rings = ringBonds(g);
     const element = (i) => atoms[i] && isElement(atoms[i]);
 
     /* ---- valence ---- */
     for (const i of numbers(found.valence).filter(element)) {
-      const sum = near[i].reduce((n, { bond }) => n + ({ 1: 1, 2: 2, 3: 3, 4: 1.5 }[bonds[bond].type] ?? 1), 0);
+      const sum = near[i].reduce((n, { bond }) => n + ({ 1: 1, 2: 2, 3: 3, 4: 1.5, [DATIVE]: 0, [HYDROGEN_BOND]: 0 }[bonds[bond].type] ?? 1), 0);
       const charge = atoms[i].charge ? ` with charge ${signed(atoms[i].charge)}` : '';
-      error('INVALID_VALENCE', [i], `${what(i)}${charge} has ${WORDS[Math.ceil(sum)] || Math.ceil(sum)} bond${Math.ceil(sum) === 1 ? '' : 's'}${atoms[i].implicitHCount ? ` and ${atoms[i].implicitHCount} hydrogen${atoms[i].implicitHCount > 1 ? 's' : ''}` : ''}, which is not possible.`);
+      const count = (n) => `${WORDS[n] || n} bond${n === 1 ? '' : 's'}`;
+      // How many bonds a metal may have is not a settled rule, so it is only worth a look.
+      if (!NONMETAL.test(atoms[i].label)) {
+        const dative = near[i].filter(({ bond }) => NO_VALENCE.includes(bonds[bond].type)).length;
+        warn('UNUSUAL_VALENCE', [i], `${what(i)}${charge} has ${count(near[i].length)}${dative ? `, ${dative} of them dative` : ''}, which is unusual for this element.`);
+      } else error('INVALID_VALENCE', [i], `${what(i)}${charge} has ${count(Math.ceil(sum))}${atoms[i].implicitHCount ? ` and ${atoms[i].implicitHCount} hydrogen${atoms[i].implicitHCount > 1 ? 's' : ''}` : ''}, which is not possible.`);
     }
 
     /* ---- charges and radicals ---- */
@@ -178,7 +192,7 @@ export async function checkStructure(struct, ask, { imported = [], exported = []
     // Three-bonded nitrogen turns inside out too quickly to be a stereocenter.
     const center = (i) => element(i) && !(atoms[i].label === 'N' && !atoms[i].charge && near[i].length < 4);
     const wedged = new Set(bonds.filter((b) => b.stereo === 1 || b.stereo === 6).map((b) => b.atoms[0]));
-    const open = trueCenters(g, numbers(found.stereo).filter((i) => center(i) && !wedged.has(i)));
+    const open = solid ? [] : trueCenters(g, numbers(found.stereo).filter((i) => center(i) && !wedged.has(i)));
     for (const i of open) warn('UNDEFINED_STEREOCENTER', [i], `${what(i)} is a stereocenter, but its configuration is not stated.`);
     for (const b of openDoubleBonds(g)) warn('UNDEFINED_DOUBLE_BOND', b.atoms, `The double bond between atoms ${b.atoms[0] + 1} and ${b.atoms[1] + 1} does not say whether it is E or Z.`, [b]);
     for (const i of wedged) {
@@ -200,7 +214,7 @@ export async function checkStructure(struct, ask, { imported = [], exported = []
     for (const at of maps.values()) if (at.length > 1) error('DUPLICATE_ATOM_MAP', at, `Map number ${atoms[at[0]].map} is used ${at.length} times: ${list(at)}.`);
 
     /* ---- overlaps ---- */
-    overlaps(g, rings, warn);
+    if (!solid) overlaps(g, rings, warn);
 
     /* ---- separate parts ---- */
     if (!struct.rxnArrows.size && !struct.multitailArrows?.size) looseParts(g, struct, warn, list);

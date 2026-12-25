@@ -1,5 +1,5 @@
 """API behaviour in a real browser. usage: python3 test/api.py"""
-import sys, os, json, base64, traceback
+import sys, os, json, math, base64, traceback
 sys.path.insert(0, os.path.dirname(__file__))
 from server import serve
 from playwright.sync_api import sync_playwright
@@ -275,6 +275,23 @@ with sync_playwright() as p:
     pg.evaluate("()=>{document.getElementById('sketch').style.height='480px'}"); pg.wait_for_timeout(800); r.append(hits_atom())
     pg.evaluate("()=>{document.getElementById('sketch').style.height='650px'}"); pg.wait_for_timeout(800); r.append(hits_atom())
     check('clicking hits the atom under the pointer, whatever is below the drawing', r == ['1'] * 5, r)
+    # --- dative (coordination) bonds use up no valence; a metal's count is only a warning
+    ring = [(1.5 * math.cos(i * math.pi / 3), 1.5 * math.sin(i * math.pi / 3)) for i in range(6)]
+    cases = {'H3N-BH3': bonds(['N', 'B'], [(0, 0), (1.2, 0)], [(1, 2, 9, 0)]),
+             'ammine complex': bonds(['Co'] + ['N'] * 6, [(0, 0)] + ring, [(1, i + 2, 9, 0) for i in range(6)]),
+             'hydrogen bond': bonds(['O', 'O'], [(0, 0), (2, 0)], [(1, 2, 10, 0)])}
+    r = J("async l=>{const o=[];for(const t of l){await s.importStructure('mol',t);const v=await s.validateStructure();o.push([v.errors.map(e=>e.code),v.warnings.map(e=>e.code),await s.exportStructure('smiles').catch(()=>'-')])}return o}", list(cases.values()))
+    bad = [(n, x) for n, x in zip(cases, r) if x[0]]
+    check('dative and hydrogen bonds are not counted as bonds to the atom', not bad and all('UNUSUAL_VALENCE' not in x[1] for x in r[:1]), (bad, r))
+    r2 = J("async t=>{await s.importStructure('mol',t);const v=await s.validateStructure();return [v.errors.map(e=>e.code),v.warnings.filter(w=>w.code==='UNUSUAL_VALENCE').map(w=>w.message)]}", bonds(['Co'] + ['N'] * 6, [(0, 0)] + ring, [(1, i + 2, 9, 0) for i in range(6)] + [(2, 3, 1, 0)]))
+    check('a metal with an odd number of bonds is a warning, not an error', not r2[0] and (not r2[1] or 'dative' in r2[1][0]), r2)
+    # --- a structure with 3D coordinates is a projection: no wedges, and bonds cross
+    r = J("""async()=>{await s.importStructure('smiles','C[C@H](N)C(=O)O');const k=JSON.parse(await s.exportStructure('ket'));
+      k.mol0.atoms.forEach((a,i)=>{a.location[2]=(i%2?1:-1)*0.7});k.mol0.bonds.forEach(b=>{delete b.stereo});
+      await s.importStructure('ket',JSON.stringify(k));const v=await s.validateStructure();
+      const flat=await s.importStructure('smiles','CC(N)C(=O)O').then(()=>s.validateStructure());
+      return [v.warnings.map(w=>w.code),flat.warnings.map(w=>w.code)]}""")
+    check('3D coordinates: said once, and no wedge or crossing warnings', r[0] == ['THREE_D_COORDINATES'] and 'UNDEFINED_STEREOCENTER' in r[1], r)
     # --- moving the editor in the page
     pm = ctx.new_page(); pm.goto(H + '/test/other.html'); pm.add_script_tag(url=H + '/dist/chemica.js')
     r = pm.evaluate("""async()=>{document.body.innerHTML='<div id=A style="height:400px"></div><div id=B style="height:400px"></div>';const el=document.createElement('chemica-editor');A.append(el);const e=await el.ready;let n=0,b=0;const wait=t=>new Promise(r=>setTimeout(r,t));

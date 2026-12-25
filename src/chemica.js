@@ -62,6 +62,7 @@ function connect(frame, origin) {
     const m = e.data;
     if (m.callback) callbacks.get(m.callback)?.(...m.args);
     else if (pending.has(m.reply)) {
+      if (m.snapshot !== undefined) snapshot = m.snapshot; // the drawing after a call that changed it
       const p = pending.get(m.reply);
       pending.delete(m.reply);
       if (m.error !== undefined) p.reject(new Error(m.error));

@@ -134,6 +134,29 @@ with sync_playwright() as p:
             x = Chem.Mol(x); [a.SetAtomMapNum(0) for a in x.GetAtoms()]; kinds = {a.GetIdx(): str(gr.GetGroupType()).split('_')[-1] for gr in x.GetStereoGroups() for a in gr.GetAtoms()}; [x.GetAtomWithIdx(i).SetAtomMapNum(1 if k == 'AND' else 2) for i, k in kinds.items() if k in ('AND', 'OR')]; return Chem.MolToSmiles(x), sorted((str(gr.GetGroupType()), len(gr.GetAtoms())) for gr in x.GetStereoGroups() if 'ABS' not in str(gr.GetGroupType()))
         if key(g) != key(m3): bad.append((smi, cx, key(m3), key(g)))
     check('3D: AND/OR groups and configuration kept', not bad, bad); J("()=>s.importStructure('smiles','CCO')")
+    # --- double bonds without a stated geometry stay open; stated ones and rings keep theirs
+    key = lambda m: Chem.MolToInchiKey(m) if m else None
+    rd = {'mol': Chem.MolFromMolBlock, 'mol:V3': Chem.MolFromMolBlock, 'sdf': lambda t: Chem.MolFromMolBlock(t.split('$$$$')[0]), 'mrv': Chem.MolFromMrvBlock, 'smiles': Chem.MolFromSmiles, 'cxsmiles': Chem.MolFromSmiles, 'inchi': Chem.MolFromInchi}
+    EZ = """async([f,t])=>{const r={};await s.importStructure(f,t);const same=async n=>{r[n]=await s.exportStructure('inchikey')};await same('key');for(const f of ['mol','mol:V3','sdf','mrv','smiles','cxsmiles','inchi'])r[f]=await s.exportStructure(f);
+      for(const f of ['mol','mol:V3','sdf','mrv','cxsmiles','ket','inchi','cdxml','cml']){const x=await s.exportStructure(f);await s.importStructure(f.split(':')[0],x);await same(f+' reopened')}await s.clean2d();await same('clean2d');return r}"""
+    cases = ['CC=CC', 'CC=NC', 'FC=CCl', 'C/C=C/C', 'C/C=C\\C', 'C/C=C/C=CC', 'CC=CC=CC', 'CN=NC', 'CC=NO', 'C/C=N\\O', 'c1ccccc1C=Cc1ccccc1', 'C1=CC=CC=C1C=CC', 'CC(C)=CC[C@H](F)Cl', 'CC1CCC(=CC)CC1', 'C1CCC(=CC)CC1', 'C1CC=CCC1', 'C1CCCCCC=CC1', 'C1/C=C/CCCCCCCCC1', 'C1/C=C\\CCCCCCCCC1', 'F/C=C1/CCCC(Cl)C1', 'CC=C=CC', 'CC=C=C=CC', 'CC=CC.[Na+].[Cl-]', 'C%10CCCCCC=CC%10']
+    bad = []
+    for smi in cases:
+        want = key(Chem.MolFromSmiles(smi)); r = J(EZ, ['smiles', smi])
+        bad += [(smi, f, v) for f, v in r.items() if (key(rd[f](v)) if f in rd else v) != want and not ('C1/C=C' in smi and f == 'smiles')]
+    check(f'double bonds: {len(cases)} molecules keep or leave open their geometry in every format', not bad, bad)
+    nowhere = Chem.MolToMolBlock(Chem.MolFromSmiles('CC=CC')); v3 = Chem.MolToV3KMolBlock(Chem.MolFromSmiles('CC=CC')); cmlz = '<?xml version="1.0"?><cml><molecule><atomArray>' + ''.join(f'<atom id="a{i}" elementType="C"/>' for i in range(4)) + '</atomArray><bondArray><bond atomRefs2="a0 a1" order="1"/><bond atomRefs2="a1 a2" order="2"/><bond atomRefs2="a2 a3" order="1"/></bondArray></molecule></cml>'
+    want = key(Chem.MolFromSmiles('CC=CC')); r = J("async(l)=>{const o=[];for(const [f,t] of l){await s.importStructure(f,t);await s.clean2d();o.push(await s.exportStructure('inchikey'))}return o}", [['mol', nowhere], ['mol', v3], ['cml', cmlz], ['inchi', 'InChI=1S/C4H8/c1-3-4-2/h3-4H,1-2H3']])
+    check('double bonds: files without coordinates', r == [want] * 4, r)
+    r = J("async()=>{const o=[];for(const t of ['CC=CC>>CC=NC','CC=CC.O>[Pd]>C/C=C/C.CC=NC']){await s.importStructure('smiles',t);o.push(await s.exportStructure('smiles'));for(const f of ['rxn','rxn:V3','mrv']){await s.importStructure(f.split(':')[0],await s.exportStructure(f));o.push(await s.exportStructure('smiles'))}}return o}")
+    check('double bonds: reactions', r == ['CC=CC>>CC=NC'] * 4 + ['CC=CC.O>[Pd]>C/C=C/C.CC=NC'] * 4, r)
+    # wavy and crossed bonds mean "unknown", not a stereocenter
+    def bonds(els, xy, bs): return '\n  t\n\n%3d%3d  0  0  0  0  0  0  0  0999 V2000\n' % (len(els), len(bs)) + ''.join('%10.4f%10.4f%10.4f %-3s 0  0\n' % (*p, 0, e) for e, p in zip(els, xy)) + ''.join('%3d%3d%3d%3d\n' % q for q in bs) + 'M  END\n'
+    zz = [(0, 0), (.87, .5), (1.73, 0), (2.6, .5)]
+    r = J("async(l)=>{const o=[];for(const t of l){await s.importStructure('mol',t);o.push([await s.exportStructure('smiles'),await s.exportStructure('inchikey'),await s.exportStructure('mol:V3')])}return o}", [bonds('CCON', [(0, 0), (.87, .5), (.87, 1.5), (1.73, 0)], [(2, 1, 1, 0), (2, 3, 1, 4), (2, 4, 1, 0)]), bonds('CCCC', zz, [(1, 2, 1, 0), (2, 3, 2, 3), (3, 4, 1, 0)]), bonds('CCCC', zz, [(2, 1, 1, 4), (2, 3, 2, 0), (3, 4, 1, 0)])])
+    check('wavy and crossed bonds stay unknown', all('@' not in x[0] and '/' not in x[0] and x[1] == key(Chem.MolFromSmiles(q)) and 'STEABS' not in x[2] for x, q in zip(r, ['CC(N)O', 'CC=CC', 'CC=CC'])), r)
+    r = J("async()=>{const o=[];for(const t of ['C1/C=C/CCCCCCCCC1','CC=CC','C1CC=CCC1']){await s.importStructure('smiles',t);o.push((await s.getExportWarnings('smiles')).length,(await s.getExportWarnings('cxsmiles')).length)}return o}"); check('SMILES warns about cis/trans in large rings', r == [1, 0, 0, 0, 0, 0], r)
+    J("()=>s.importStructure('smiles','CCO')")
     # --- moving the editor in the page
     pm = ctx.new_page(); pm.goto(H + '/test/other.html'); pm.add_script_tag(url=H + '/dist/chemica.js')
     r = pm.evaluate("""async()=>{document.body.innerHTML='<div id=A style="height:400px"></div><div id=B style="height:400px"></div>';const el=document.createElement('chemica-editor');A.append(el);const e=await el.ready;let n=0,b=0;const wait=t=>new Promise(r=>setTimeout(r,t));
@@ -215,6 +238,19 @@ with sync_playwright() as p:
     r = pg.evaluate("async()=>{const e=await ChemaxonMarvinJs.createEditor('sketch');window.c=0;await e.on('molchange',()=>c++);await e.importStructure('smiles','CCO');const o=[await e.exportStructure('smiles'),await e.isEmpty(),(await e.getDisplaySettings()).cpkColoring];await new Promise(r=>setTimeout(r,200));let x;try{await e.importStructure('smiles','C1((')}catch(z){x=z.message}const q=e.importStructure('smiles','CCC'),cl=e.clear();await q;await cl;if(!await e.isEmpty())throw Error('clear lost');return [...o,c>0,x]}")
     check('createEditor in a <div>', r[0] in ('CCO', 'OCC', 'C(O)C') and r[1] is False and r[2] is True and r[3] and r[4], r)
     r = pg.evaluate("async()=>{const e=document.createElement('chemica-editor');document.body.append(e);await e.ready;await e.setStructure('c1ccccc1');return [await e.getStructure('smiles'),e.clientHeight]}"); check('<chemica-editor>', 'c' in r[0] and r[1] > 300, r)
+    # --- moved at once after a change: the change must not be lost
+    r = pg.evaluate("""async()=>{document.body.innerHTML='<div id=A style="height:400px"></div><div id=B style="height:400px"></div>';const el=document.createElement('chemica-editor');A.append(el);const e=await el.ready;const o=[];let to=B;const mv=()=>{to.append(el);to=to===B?A:B};const wait=t=>new Promise(r=>setTimeout(r,t));
+      for(const f of [()=>e.importStructure('smiles','CCN'),()=>e.clear(),()=>e.pasteStructure('smiles','O'),()=>{e.importStructure('smiles','CCN')},()=>{e.clear()}]){await e.importStructure('smiles','CCC');await wait(300);await f();mv();o.push(await e.exportStructure('smiles'))}
+      await e.importStructure('smiles','c1ccccc1');await wait(300);await e.dearomatize();mv();o.push(/=/.test(await e.exportStructure('smiles')));
+      let once;const moved=new Promise(r=>{once=r});await e.importStructure('smiles','CCC');await wait(300);let armed=true;await e.on('molchange',()=>{if(armed){armed=false;mv();once()}});e.importStructure('smiles','CCCl');await moved;o.push(await e.exportStructure('smiles'));return o}""")
+    check('move: right after replacing, clearing, pasting, or in an event', r == ['CCN', '', 'CCC.O', 'CCN', '', True, 'CCCl'], r)
+    # --- the engine dies or hangs
+    pw = ctx.new_page(); pw.add_init_script("const N=Worker;window.made=[];window.Worker=function(...a){const x=new N(...a);made.push(x);return x}"); pw.goto(H + '/test/host.html')
+    r = pw.evaluate("""async()=>{const s=await MarvinJSUtil.getEditor('#sketch'),w=document.getElementById('sketch').contentWindow;await s.importStructure('smiles','CCO');const last=()=>w.made.at(-1),o=[];
+      let p=s.exportStructure('smiles');await new Promise(r=>setTimeout(r,0));last().onerror(new ErrorEvent('error'));o.push(await p);
+      last().terminate();const t=Date.now();o.push(await s.exportStructure('smiles').then(()=>'answered',e=>e.message),Date.now()-t<40000,await s.exportStructure('smiles'),w.made.length);
+      for(let i=0;i<2500;i++)await w.ketcher.structService.convert({struct:'CCO',output_format:'chemical/x-daylight-smiles'});o.push(w.made.length);return o}""")
+    check('engine: restarted after a crash or a hang, and lasts', r[0] == 'CCO' and 'too long' in r[1] and r[2] and r[3] == 'CCO' and r[4] == r[5] == 3, r); pw.close()
     # --- every way to include the library
     EL = '<chemica-editor id="structure"></chemica-editor>'; USE = "createEditor('s').then(async e=>{await e.importStructure('smiles','CCO');window.r=await e.exportStructure('inchikey')},e=>window.r=e.message)"; DIV = '<div id="s" style="height:400px"></div>'
     ways = {'plan example: <script type=module> and <chemica-editor>': '<script type="module" src="/dist/chemica.js"></script>' + EL, 'chemica.mjs and <chemica-editor>': '<script type="module" src="/dist/chemica.mjs"></script>' + EL,

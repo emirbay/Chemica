@@ -3,9 +3,10 @@
  * Open from File, paste, or drag and drop. Ketcher creates a "formatter" for
  * every read and write, so its factory is where both checks belong.
  */
-import { FormatterFactory } from 'ketcher-core';
+import { FormatterFactory, KetSerializer, StereoValidator } from 'ketcher-core';
 import { checkMdl } from './validate.js';
 import { isMrv, parseMrv } from './mrv.js';
+import { hasRingGeometry } from './openbonds.js';
 import { needsOwnReader } from './service.js';
 
 function isEmptyKet(s) {
@@ -43,17 +44,47 @@ const KEEPS_STEREO = { mol: 'MOL V3000 ("mol:V3")', rxn: 'RXN V3000 ("rxn:V3")',
 /** What a drawing would lose in a format; empty when nothing. */
 export function stereoLosses(struct, format) {
   const f = String(format).toLowerCase();
-  if (!FLAT_STEREO[f]) return [];
+  if (!FLAT_STEREO[f] || struct.isBlank()) return [];
+  const losses = [];
   const kinds = new Set();
   struct.atoms.forEach((a) => {
     if (/^&/.test(a.stereoLabel || '')) kinds.add('racemic (&)');
     else if (/^or/i.test(a.stereoLabel || '')) kinds.add('either/or');
   });
-  if (!kinds.size) return [];
-  return [`${FLAT_STEREO[f]} cannot store the ${[...kinds].join(' and ')} stereo groups in this drawing; they are lost.${KEEPS_STEREO[f] ? ` Use ${KEEPS_STEREO[f]} to keep them.` : ''}`];
+  if (kinds.size) losses.push(`${FLAT_STEREO[f]} cannot store the ${[...kinds].join(' and ')} stereo groups in this drawing; they are lost.${KEEPS_STEREO[f] ? ` Use ${KEEPS_STEREO[f]} to keep them.` : ''}`);
+  if ((f === 'smiles' || f === 'smarts') && [...struct.bonds.values()].some((b) => b.type === 2) && hasRingGeometry(JSON.parse(new KetSerializer().serialize(struct))))
+    losses.push(`${FLAT_STEREO[f]} is written without the cis or trans of double bonds in large rings. Use ${KEEPS_STEREO.smiles} to keep it.`);
+  return losses;
+}
+
+const WEDGES = [1, 6]; // up, down
+const OPEN = [3, 4]; // crossed double bond, wavy bond
+
+/**
+ * A wavy or crossed bond says that the stereochemistry is unknown. Ketcher calls
+ * the atom where it starts an absolute stereocenter, and exports then pick an
+ * enantiomer nobody drew, or write nonsense such as C[C@@H]=CC.
+ */
+function dropFalseCenters(struct) {
+  const wedged = new Set();
+  const open = new Set();
+  struct.bonds.forEach((b) => {
+    if (WEDGES.includes(b.stereo)) wedged.add(b.begin);
+    else if (OPEN.includes(b.stereo)) open.add(b.begin);
+  });
+  open.forEach((id) => {
+    const atom = struct.atoms.get(id);
+    if (wedged.has(id) || !atom?.stereoLabel) return;
+    atom.stereoLabel = null;
+    atom.stereoParity = 0;
+    struct.frags.get(atom.fragment)?.updateStereoAtom?.(struct, id, atom.fragment, false);
+  });
 }
 
 export function installGate(provider, notice) {
+  // The same for bonds the user draws.
+  const isCenter = StereoValidator.isCorrectStereoCenter;
+  StereoValidator.isCorrectStereoCenter = (bond, ...rest) => WEDGES.includes(bond.stereo) && isCenter(bond, ...rest);
   const create = FormatterFactory.prototype.create;
   FormatterFactory.prototype.create = function (format, ...rest) {
     const formatter = create.call(this, format, ...rest);
@@ -65,14 +96,15 @@ export function installGate(provider, notice) {
         const struct = needsOwnReader(text)
           ? await create.call(this, 'ket', {}).getStructureFromStringAsync(await provider.exclusive(() => provider.toKet(text)))
           : await read(text);
+        dropFalseCenters(struct);
         if (!empty && struct.isBlank()) throw new Error('nothing was found in it');
         return struct;
       };
     }
     if (write) {
       formatter.getStringFromStructureAsync = (struct, ...args) => {
-        const [loss] = stereoLosses(struct, format);
-        if (loss) notice(loss);
+        const losses = stereoLosses(struct, format);
+        if (losses.length) notice(losses.join(' '));
         else if (format !== 'ket') notice(false);
         return write(struct, ...args);
       };

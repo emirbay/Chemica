@@ -107,6 +107,7 @@ function readBondRecords(molEl) {
 function parseBond(b) {
   let type;
   let cfg = 0;
+  let cisTrans = false;
   if (b.queryType) {
     type = QUERY_BOND_IN[b.queryType];
     if (!type) throw new ConversionError(`MRV: query bond type "${b.queryType}" is not supported`);
@@ -121,10 +122,10 @@ function parseBond(b) {
     if (text === 'W' || value === '1') cfg = 1;
     else if (text === 'H' || value === '6') cfg = 3;
     else if (value === '4' || value === '3') cfg = 2;
-    // C / T restate the geometry already given by the coordinates
-    else if (text && !/^[CT]$/i.test(text)) throw new ConversionError(`MRV: bond stereo "${text}" is not supported`);
+    else if (/^[CT]$/i.test(text)) cisTrans = true; // restates the geometry already given by the coordinates
+    else if (text) throw new ConversionError(`MRV: bond stereo "${text}" is not supported`);
   }
-  return { type, cfg };
+  return { type, cfg, cisTrans };
 }
 
 function parseAtom(rec, warnings) {

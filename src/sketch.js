@@ -2,7 +2,7 @@
  * The editor object handed to host pages. Method names, arguments, promise
  * behaviour and events follow the published Marvin JS API reference.
  */
-import { prepareStructToRender, Vec2 } from 'ketcher-core';
+import { KetSerializer, prepareStructToRender, Vec2 } from 'ketcher-core';
 import { inspect, stereoLosses } from './gate.js';
 import { isMrv, toMrv, ConversionError } from './mrv.js';
 import { needsOwnReader } from './service.js';
@@ -105,11 +105,11 @@ export class Sketch {
     if (this.#changePending || this.#quiet) return;
     this.#changePending = true;
     this.#emit('changestart');
-    setTimeout(async () => {
+    setTimeout(() => {
       this.#changePending = false;
       if (this.#quiet) return;
+      this.#snapshot?.(this.snapshot()); // first, as a listener may move the editor
       this.#emit('molchange');
-      this.#snapshot?.(this.isEmpty() ? null : await this.#k.getKet());
     }, 0);
   }
 
@@ -147,6 +147,12 @@ export class Sketch {
   /** The host page keeps a copy, because moving the iframe in the page reloads it. */
   keepSnapshot(fn) {
     this.#snapshot = fn;
+  }
+
+  /** The drawing as it is now, in the editor's own format; null when empty. Does not wait for the engine. */
+  snapshot() {
+    const struct = this.#k.editor.struct();
+    return struct.isBlank() ? null : new KetSerializer().serialize(struct);
   }
 
   /** Puts a copy back after such a reload. Nothing changed for the user, so no events. */

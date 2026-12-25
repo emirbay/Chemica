@@ -5,6 +5,12 @@ const METHODS = new Set([
   'clean2d', 'aromatize', 'dearomatize', 'setServices', 'restoreSnapshot', 'setAutoChirality', 'addTemplate',
 ]);
 
+/**
+ * Calls that change the drawing. Their answer carries a copy of it: once the page
+ * has the answer it may move the editor at once, which destroys this window.
+ */
+const CHANGING = new Set(['importStructure', 'pasteStructure', 'clear', 'clean2d', 'aromatize', 'dearomatize']);
+
 /** rule: the value of window.domains from js/origin.js */
 export function originAllowed(origin, rule, own) {
   if (origin === own) return true;
@@ -33,14 +39,18 @@ export function startBridge(ready) {
       const sketch = await ready;
       const args = Array.isArray(m.args) ? m.args : [];
       let result;
+      let extra;
       if (m.method === 'hello') result = true;
       else if (m.method === 'keepSnapshot') sketch.keepSnapshot((ket) => post(m.callback, [ket]));
       else if (m.method === 'on') sketch.on(args[0], () => post(m.callback));
       else if (m.method === 'addMolImportListener') sketch.addMolImportListener((s) => post(m.callback, [s]));
       else if (m.method === 'addButton') sketch.addButton(args[0], () => post(m.callback));
-      else if (METHODS.has(m.method)) result = await sketch[m.method](...args);
+      else if (METHODS.has(m.method)) {
+        result = await sketch[m.method](...args);
+        if (CHANGING.has(m.method)) extra = { snapshot: sketch.snapshot() };
+      }
       else throw new Error(`Unknown method "${m.method}"`);
-      reply({ result });
+      reply({ result, ...extra });
     } catch (err) {
       reply({ error: err?.message || String(err) });
     }

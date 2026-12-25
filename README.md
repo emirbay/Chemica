@@ -92,6 +92,12 @@ MOL V2000, RXN V2000, SDF, CML, plain SMILES, SMARTS and InChI cannot store "rac
 const losses = await editor.getExportWarnings('mol');   // [] when nothing is lost
 ```
 
+### Double bonds
+
+A double bond whose E/Z geometry the source does not state, such as `CC=CC`, is drawn crossed and stays unspecified in every format. A stated geometry (`C/C=C/C`) is drawn and kept. This holds for SMILES, InChI and files without coordinates; in a file with coordinates the drawing states the geometry. A wavy bond likewise means "unknown" and never becomes a definite stereocenter.
+
+Plain SMILES and SMARTS are written without the cis or trans of double bonds in rings of eight or more atoms. Exporting such a drawing shows a notice; use `cxsmiles`, `mol` or `mrv` to keep it.
+
 ### SDF
 
 Each record keeps its properties, and the parts of a salt stay in one record. Properties are not recalculated when a structure is edited, so a stored molecular weight can become outdated. A molecule drawn next to a single record becomes part of that record; next to several records it becomes a record of its own. In KET, the records of one file are told apart by an extra property, `chemica:record`. The name on the first line of a record is not kept, and only SDF (and KET) store properties.

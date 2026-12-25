@@ -2,14 +2,18 @@
  * Wraps the in-browser chemistry engine (Indigo, WebAssembly).
  *  - one call at a time: the engine matches replies by command type, so
  *    overlapping calls of the same type could receive each other's result
+ *  - an engine that died is restarted and the call repeated (worker.js)
  *  - MRV accepted everywhere the engine accepts a structure, including
  *    paste and drag-and-drop in the editor window
  *  - reaction roles handled by reaction.js in both directions
+ *  - double bonds without a stated geometry stay that way (openbonds.js)
  */
 import { StandaloneStructServiceProvider } from 'ketcher-standalone/dist/binaryWasm';
 import { ConversionError, as3d, isMrv, isRenumbered, mol3dText, parseMrv, parseV3000, molText, rxnText } from './mrv.js';
 import { canSplit, formatRecord, isSdf, joinRecords, parseSdf, splitRecords } from './sdf.js';
 import { assignRoles, layOutReaction } from './reaction.js';
+import { keepAlive } from './worker.js';
+import { hasOpenBonds, hasRingGeometry, isStacked, markOpenBonds, withoutExtras } from './openbonds.js';
 
 const QUEUED = [
   'info', 'convert', 'layout', 'clean', 'aromatize', 'dearomatize', 'calculateCip', 'automap',
@@ -20,6 +24,8 @@ const MOL = 'chemical/x-mdl-molfile';
 const RXN = 'chemical/x-mdl-rxnfile';
 const SDF = 'chemical/x-sdf';
 const SMILES = 'chemical/x-daylight-smiles';
+/** The engine's usual layout draws large rings as regular polygons, which turns a trans double bond in the ring into cis. The "smart" one does not. */
+const KEEP_RINGS = { 'smart-layout': true };
 const V3000 = { 'molfile-saving-mode': '3000' };
 /** Single MOL block with at least one non-zero z coordinate. */
 const isMol3d = (s) => {
@@ -28,7 +34,14 @@ const isMol3d = (s) => {
   if (/V2000\s*$/.test(lines[3] || '')) return lines.slice(4, 4 + Number(lines[3].slice(0, 3))).some((l) => Math.abs(parseFloat(l.slice(20, 30))) > 1e-3);
   return lines.some((l) => /^M {2}V30 \d+ \S+ -?[\d.]+ -?[\d.]+ -?(?!0*\.?0*\s)[\d.]+ /.test(l));
 };
+const isInchi = (s) => typeof s === 'string' && s.trimStart().startsWith('InChI=');
+const isKet = (s) => typeof s === 'string' && s.trimStart().startsWith('{');
+/** One line that is not another format: SMILES, CXSMILES, reaction SMILES or SMARTS. CDX in base64 is far longer than its first line suggests, and starts with VjCD. */
+const isLine = (s) => typeof s === 'string' && !/[\r\n]/.test(s.trim()) && !/^\s*([<{$]|InChI=|VjCD)/.test(s);
 const isRxn = (s) => typeof s === 'string' && s.trimStart().startsWith('$RXN');
+
+/** The engine writes "either" on a double bond as 4 in V2000; the format says 3, and 4 is for wavy single bonds. */
+const fixEither = (text) => text.replace(/^([ \d]{6} {2}2) {2}4(?=(?: {2}0)* *\r?$)/gm, '$1  3');
 
 /** The engine lists every format it tried; the first message is the relevant one. */
 function readable(e) {
@@ -37,8 +50,20 @@ function readable(e) {
   return first ? new Error(first[1].replace(/^molecule auto loader: /, ''), { cause: e }) : e instanceof Error ? e : new Error(text);
 }
 
+/** MOL file whose atoms all sit in one point. The editor would take V2000 for a drawing. */
+const isUnplacedMol = (s) => {
+  if (typeof s !== 'string' || s.includes('$$$$') || s.includes('$RXN') || !/V[23]000/.test(s)) return false;
+  const lines = s.split(/\r?\n/);
+  const places = /V2000\s*$/.test(lines[3] || '')
+    ? lines.slice(4, 4 + Number(lines[3].slice(0, 3))).map((l) => l.slice(0, 30))
+    : [...s.matchAll(/^M {2}V30 \d+ \S+ (-?[\d.]+ -?[\d.]+ -?[\d.]+) \d/gm)].map((m) => m[1]);
+  return places.length > 1 && new Set(places).size === 1;
+};
+/** The engine lays these out by itself, without saying so. */
+const isUnplacedCml = (s) => typeof s === 'string' && /<(cml|molecule)\b/.test(s) && /<atom\b/.test(s) && !/\bx[23]\s*=|<coordinate/.test(s) && !isMrv(s);
+
 /** Structures that must be read by toKet() instead of the engine directly. */
-export const needsOwnReader = (s) => isMrv(s) || isRxn(s) || isSdf(s) || isMol3d(s) || (typeof s === 'string' && isRenumbered(s));
+export const needsOwnReader = (s) => isMrv(s) || isRxn(s) || isSdf(s) || isMol3d(s) || isUnplacedMol(s) || (typeof s === 'string' && isRenumbered(s));
 
 export class ChemicaServiceProvider {
   constructor() {
@@ -66,9 +91,9 @@ export class ChemicaServiceProvider {
   }
 
   createStructService(options) {
-    const service = this.inner.createStructService(options);
+    const { service, guard } = keepAlive(() => this.inner.createStructService(options));
     for (const name of QUEUED) {
-      const raw = service[name].bind(service);
+      const raw = guard(service[name].bind(service));
       this.raw[name] = raw;
       service[name] = (data, ...rest) => this.exclusive(() => this.dispatch(name, data, rest));
     }
@@ -80,6 +105,13 @@ export class ChemicaServiceProvider {
     const struct = data?.struct;
     if (name === 'convert' || name === 'layout') {
       if (data.output_format === KET && needsOwnReader(struct)) return { struct: await this.toKet(struct, rest[0]), format: KET };
+      if (data.output_format === KET && typeof struct === 'string' && !isKet(struct)) {
+        if (isLine(struct) || isInchi(struct) || isUnplacedCml(struct)) return { struct: await this.layOut(struct, rest[0], data), format: KET };
+        const result = await this.raw.convert(data, ...rest);
+        // Files without coordinates
+        if (isStacked(JSON.parse(result.struct))) return { struct: await this.layOut(struct, rest[0], data), format: KET };
+        if (name === 'convert') return result;
+      }
       if (name === 'convert' && data.output_format !== KET) {
         const reaction = await this.reactionFromKet(struct);
         if (!reaction && data.output_format === SDF && typeof struct === 'string' && struct.trimStart().startsWith('{'))
@@ -87,11 +119,41 @@ export class ChemicaServiceProvider {
         if (reaction) {
           const text = rxnText(reaction);
           if (data.output_format === RXN && rest[0]?.['molfile-saving-mode'] === '3000') return { struct: text, format: RXN };
-          return this.raw.convert({ ...data, struct: text, input_format: undefined }, ...rest);
+          const result = await this.raw.convert({ ...data, struct: text, input_format: undefined }, ...rest);
+          return data.output_format === RXN ? { ...result, struct: fixEither(result.struct) } : result;
         }
       }
     }
-    return this.raw[name](data, ...rest);
+    if (name === 'generateImageAsBase64' && (isLine(data) || isInchi(data))) return this.raw[name](await this.layOut(data), ...rest);
+    if (name === 'getInChIKey') {
+      // Refuses a wavy bond drawn from an atom that is not a stereocenter; the conversion does not.
+      return this.raw[name](data, ...rest).catch(async (e) => {
+        if (typeof data !== 'string' || !/query molecule/.test(e?.message || e)) throw e;
+        return (await this.raw.convert({ struct: data, output_format: 'chemical/x-inchi-key' })).struct;
+      });
+    }
+    if ((name === 'layout' || name === 'clean') && isKet(struct) && hasRingGeometry(JSON.parse(struct))) rest = [{ ...rest[0], ...KEEP_RINGS }, ...rest.slice(1)];
+    const result = await this.raw[name](data, ...rest);
+    if (name === 'convert' && [MOL, RXN, 'chemical/x-rdf'].includes(data.output_format)) return { ...result, struct: fixEither(result.struct) };
+    return result;
+  }
+
+  /** Structure without coordinates -> KET with a layout that adds no stereochemistry of its own. */
+  async layOut(source, options, data = {}) {
+    const plain = (format) => ({ ...data, struct: source, output_format: format });
+    let smiles = null;
+    if (isInchi(source)) {
+      source = (await this.raw.convert(plain(SMILES), options)).struct;
+      smiles = source;
+    } else if (isLine(source)) smiles = source;
+    const layout = async (extra) => {
+      const result = JSON.parse((await this.raw.layout(plain(KET), { ...options, ...extra })).struct);
+      return [result, markOpenBonds(result, smiles)];
+    };
+    let [ket, sure] = await layout();
+    if (hasRingGeometry(ket)) [ket, sure] = await layout(KEEP_RINGS);
+    if (!sure) this.onWarnings(['Check the double bonds: some may be drawn as cis or trans although the source does not say which.']);
+    return JSON.stringify(ket);
   }
 
   /** KET -> SDF, one record per molecule entry, not per disconnected part. */
@@ -99,7 +161,7 @@ export class ChemicaServiceProvider {
     let out = '';
     for (const r of splitRecords(ket)) {
       const mol = (await this.raw.convert({ struct: JSON.stringify(r.ket), output_format: MOL }, options)).struct;
-      out += formatRecord(mol, r.properties);
+      out += formatRecord(fixEither(mol), r.properties);
     }
     return out;
   }
@@ -138,11 +200,15 @@ export class ChemicaServiceProvider {
         return JSON.stringify(await this.flatten(solid, options));
       }
       const noDrawing = atoms.length > 1 && (atoms.some((a) => !a.placed) || atoms.every((a) => a.x === atoms[0].x && a.y === atoms[0].y));
-      const data = { struct: molText(parsed.graph), output_format: KET };
-      return (await (noDrawing ? this.raw.layout(data, options) : this.raw.convert(data, options))).struct;
+      const struct = molText(parsed.graph);
+      if (!noDrawing) return (await this.raw.convert({ struct, output_format: KET }, options)).struct;
+      const ket = await this.layOut(struct, options);
+      if (parsed.graph.bonds.some((b) => b.cisTrans) && hasOpenBonds(JSON.parse(ket)))
+        throw new ConversionError('MRV: cis/trans bonds cannot be read from a file without coordinates');
+      return ket;
     }
     if (atoms.some((a) => !a.placed) || (atoms.length > 1 && atoms.every((a) => a.x === atoms[0].x && a.y === atoms[0].y)))
-      return (await this.raw.layout({ struct: rxnText(parsed.reaction), output_format: KET }, options)).struct;
+      return this.layOut(rxnText(parsed.reaction), options);
     const { graph, arrow, pluses } = layOutReaction(parsed.reaction);
     const ket = JSON.parse((await this.raw.convert({ struct: molText(graph), output_format: KET }, options)).struct);
     ket.root.nodes.push(
@@ -157,8 +223,8 @@ export class ChemicaServiceProvider {
    * groups, so their atoms travel marked with an otherwise impossible isotope.
    */
   async flatten(graph, options) {
-    const smilesOf = async (g) => (await this.raw.convert({ struct: mol3dText(g), output_format: SMILES }, options)).struct.replace(/\s+\|.*$/s, '');
-    const layout = async (smiles) => JSON.parse((await this.raw.layout({ struct: smiles, output_format: KET }, options)).struct);
+    const smilesOf = async (g) => withoutExtras((await this.raw.convert({ struct: mol3dText(g), output_format: SMILES }, options)).struct);
+    const layout = async (smiles) => JSON.parse(await this.layOut(smiles, options));
     const plain = await smilesOf(graph);
     const grouped = graph.atoms.filter((a) => /^(RAC|REL)/.test(a.stereoGroup || ''));
     if (!grouped.length) return layout(plain);

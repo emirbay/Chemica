@@ -53,6 +53,19 @@ async function start(ketcher) {
       const file = e.dataTransfer?.files?.[0];
       if (file) file.text().then((t) => sketch.notifyUserImport(t));
     }, true);
+    // Ketcher's own Check Structure only opens a list of settings and marks nothing, so its button and shortcut run ours.
+    window.addEventListener('click', (e) => {
+      if (!e.target.closest?.('[data-testid="Check Structure button"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sketch.showCheck().catch((err) => bars.notice(err.message, true));
+    }, true);
+    window.addEventListener('keydown', (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'KeyS') return;
+      e.preventDefault();
+      e.stopPropagation();
+      sketch.showCheck().catch((err) => bars.notice(err.message, true));
+    }, true);
     document.documentElement.dataset.ready = 'true';
     resolveReady(sketch);
   } catch (e) {

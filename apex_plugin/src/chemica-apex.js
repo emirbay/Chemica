@@ -126,7 +126,7 @@ window.chemicaApex = window.chemicaApex || (function () {
   /** Calls that change the drawing. Through chemicaApex.editor() they finish only once the item is up to date. */
   const CHANGES = ['importStructure', 'pasteStructure', 'clear', 'clean2d', 'aromatize', 'dearomatize'];
 
-  /** options: { base, format, smilesItem } */
+  /** options: { base, format, smilesItem, check }; check is "report" or "block", anything else means no check */
   function initItem(name, options) {
     const field = document.getElementById(name);
     const host = document.getElementById(name + '_EDITOR');
@@ -173,6 +173,14 @@ window.chemicaApex = window.chemicaApex || (function () {
       apex.message.showErrors([{ type: 'error', location: 'inline', pageItem: name, unsafe: true, message }]);
     }
 
+    /** Check Structure, if the item is set up for it. Returns why the drawing may not be saved, or ''. */
+    async function check() {
+      if (options.check !== 'report' && options.check !== 'block') return '';
+      const { valid, errors } = await editor.validateStructure({ format, show: 'problems' });
+      if (valid || options.check === 'report') return '';
+      return 'The structure has errors: ' + errors.slice(0, 3).map((e) => e.message).join(' ') + (errors.length > 3 ? ' (and ' + (errors.length - 3) + ' more)' : '');
+    }
+
     /** Item -> drawing. byCode: the value was set by the page, so the SMILES item has to follow. */
     function load(byCode) {
       const mine = revision;
@@ -190,13 +198,14 @@ window.chemicaApex = window.chemicaApex || (function () {
           drawing = await editor.exportStructure(format);
         }
         const smiles = byCode && !error ? await readSmiles() : '';
+        const wrong = error ? '' : await check();
         if (mine !== revision) return;
         shown = drawing;
         // A value set by the page must not pass for a structure. A stored one is left alone:
         // it would block a page on which nobody touched it.
-        problem = error && byCode ? 'The structure could not be read: ' + error.message : '';
+        problem = byCode ? (error ? 'The structure could not be read: ' + error.message : wrong) : '';
         if (byCode) putSmiles(smiles);
-        if (error) showError(problem || 'The stored structure could not be opened: ' + error.message);
+        if (error || problem) showError(problem || 'The stored structure could not be opened: ' + error.message);
       });
     }
 
@@ -213,11 +222,12 @@ window.chemicaApex = window.chemicaApex || (function () {
           if (value !== null && value === shown) return;
           const empty = await editor.isEmpty();
           const smiles = await readSmiles();
+          const wrong = losses.length ? 'The drawing cannot be saved in this format. ' + losses[0] : await check();
           if (mine !== revision) return;
-          shown = value;
-          if (losses.length) {
+          shown = wrong ? null : value;
+          if (wrong) {
             const known = problem;
-            problem = 'The drawing cannot be saved in this format. ' + losses[0];
+            problem = wrong;
             if (problem !== known) showError(problem);
             return;
           }

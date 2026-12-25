@@ -119,3 +119,33 @@ export function placeDoubleBonds(ket, all = false) {
   }
   return true;
 }
+
+/**
+ * Groups of connected aromatic atoms that cannot be written with single and double bonds.
+ * missing: it works only if an atom gets a hydrogen that the drawing does not state.
+ */
+export function aromaticTrouble(mol) {
+  const need = needs(mol);
+  const near = new Map([...need.keys()].map((i) => [i, []]));
+  for (const b of mol.bonds) {
+    if (b.type !== 4) continue;
+    near.get(b.atoms[0]).push(b.atoms[1]);
+    near.get(b.atoms[1]).push(b.atoms[0]);
+  }
+  const out = [];
+  const seen = new Set();
+  for (const start of need.keys()) {
+    if (seen.has(start)) continue;
+    const group = new Set([start]);
+    for (const i of group) for (const j of near.get(i)) group.add(j);
+    group.forEach((i) => seen.add(i));
+    const own = new Map([...group].map((i) => [i, need.get(i)]));
+    const spare = [...own.values()].filter((n) => n === MAY).length;
+    if (pairUp(near, own, 0)) continue;
+    const possible = Array.from({ length: spare }, (_, s) => s + 1).some((s) => pairUp(near, own, s));
+    const open = [...group].filter((i) => own.get(i) === MAY && /^(N|P|As)$/.test(mol.atoms[i].label));
+    if (possible && !open.length) continue; // a query atom may be anything
+    out.push({ missing: possible, atoms: (possible ? open : [...group]).sort((x, y) => x - y) });
+  }
+  return out;
+}

@@ -84,6 +84,42 @@ Plug-ins for a structure editor item and for pictures in reports are in [`apex_p
 
 Formats. Import: MOL and RXN (V2000, V3000), MRV, SMILES, CXSMILES, SMARTS, InChI, CML, CDXML, CDX, SDF, RDF, KET. Export: the same plus InChIKey, PNG, JPEG, SVG. Compound names are not supported.
 
+### Check Structure
+
+The **Check Structure** button (Alt+S) looks for likely mistakes, marks the atoms in the drawing (red for errors, yellow for warnings) and lists the findings below it. Choosing a line selects its atoms. The list follows the drawing until it is closed. From code:
+
+```js
+const result = await editor.validateStructure();
+// { valid: false,
+//   errors: [{ atom: 2, atoms: [2], bonds: [], code: 'INVALID_VALENCE', message: 'Carbon (atom 2) has five bonds, which is not possible.' }],
+//   warnings: [] }
+
+await editor.validateStructure({ format: 'mol' });     // also: what would this format lose?
+await editor.validateStructure({ show: true });        // also mark the atoms and open the list
+await editor.validateStructure({ show: 'problems' });  // the same, but only if there are any
+```
+
+`valid` is false only if there are errors. Atoms are numbered from 1, as in `getSelection` and `setHighlight`; `atom` is the first of `atoms`, or null. Bonds are given as `"2-3"`. An empty drawing is valid; use `isEmpty()` to reject it.
+
+| Code | Found when |
+| --- | --- |
+| **Errors** | |
+| `INVALID_VALENCE` | An atom has more bonds than possible |
+| `INVALID_AROMATICITY` | An aromatic ring cannot exist as drawn, or needs a hydrogen that is not stated |
+| `DUPLICATE_ATOM_MAP` | A map number is used twice in a molecule, or twice on one side of a reaction |
+| **Warnings** | |
+| `UNUSUAL_CHARGE`, `RADICAL` | A charge that is rare for the element, equal charges on neighbours, an unpaired electron |
+| `QUESTIONABLE_AROMATICITY` | A single aromatic ring without 4n+2 electrons |
+| `UNDEFINED_STEREOCENTER`, `UNDEFINED_DOUBLE_BOND` | The configuration is not stated |
+| `WEDGE_WITHOUT_STEREOCENTER` | A wedge bond that says nothing |
+| `OVERLAPPING_ATOMS`, `OVERLAPPING_BONDS` | Atoms on top of each other, crossing bonds, an atom on a bond it does not belong to |
+| `DISCONNECTED_FRAGMENT` | A separate organic part that does not look like a salt |
+| `UNBALANCED_CHARGE` | The charges of separate parts do not add up to zero |
+| `QUERY_FEATURE` | Query atoms or bonds: a search, not one compound |
+| `IMPORT_INFORMATION_LOST`, `EXPORT_INFORMATION_LOST` | Something in the opened file could not be kept, or the named format cannot store it |
+
+It finds likely mistakes, not all of them. It runs in the browser, so a database still needs its own validation.
+
 ### Racemic and either/or stereo
 
 MOL V2000, RXN V2000, SDF, CML, plain SMILES, SMARTS and InChI cannot store "racemic" (`&`) or "one of two enantiomers" (`or`) groups: such a drawing would come back as one definite enantiomer. Exporting it in one of these formats, by code or from the Save dialog, shows a notice under the drawing and a console warning. Use `mol:V3`, `rxn:V3`, `mrv` or `cxsmiles` to keep them. To check before saving:
@@ -134,6 +170,6 @@ python3 test/fuzz.py <folder of .mol/.mrv> # damages files at random and checks 
 python3 test/corpus.py <folder of .mrv>    # your own files, compared by RDKit
 ```
 
-`src/mrv.js` MRV and V3000 conversion · `src/validate.js` and `src/gate.js` checks on everything that is read or saved · `src/sdf.js` SDF records · `src/reaction.js` reaction roles · `src/service.js` engine wrapper · `src/sketch.js` editor API · `src/chemica.js` host library.
+`src/mrv.js` MRV and V3000 conversion · `src/validate.js` and `src/gate.js` checks on everything that is read or saved · `src/check.js` Check Structure · `src/sdf.js` SDF records · `src/reaction.js` reaction roles · `src/service.js` engine wrapper · `src/sketch.js` editor API · `src/chemica.js` host library.
 
 Chemica is not affiliated with Chemaxon or Certara; Marvin is their trademark. Keep the license files in `dist/` when you redistribute it.

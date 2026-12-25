@@ -3,6 +3,7 @@
  * behaviour and events follow the published Marvin JS API reference.
  */
 import { KetSerializer, prepareStructToRender, Struct, Vec2 } from 'ketcher-core';
+import { checkStructure } from './check.js';
 import { inspect, stereoLosses } from './gate.js';
 import { isMrv, toMrv, ConversionError } from './mrv.js';
 import { svgToRaster, prepareSvg } from './image.js';
@@ -50,6 +51,9 @@ const warnOnce = (() => {
   };
 })();
 
+const ERROR_COLOR = '#ff9a92';
+const WARNING_COLOR = '#ffe08a';
+
 const isBlank = (s) => typeof s !== 'string' || !s.trim();
 
 /** Rejects damaged text; true if it is a valid file without a structure. */
@@ -71,6 +75,12 @@ export class Sketch {
   #busy = 0;
   #changePending = false;
   #quiet = false;
+  /** What the drawing lost when it was opened, and what of it still has to be shown. */
+  #lost = [];
+  #untold = [];
+  #reading = null;
+  #checking = false; // the list of Check Structure is open
+  #marks = { page: [], check: [] };
   #snapshot = null;
   /** Raised by clear(): work started before that must not reach the drawing. */
   #epoch = 0;
@@ -91,7 +101,7 @@ export class Sketch {
         this.#emit(name);
       };
     }
-    provider.onWarnings = (list) => list.forEach((w) => console.warn(`[Chemica] ${w}`));
+    provider.onWarnings = (list) => this.#importWarning(list);
   }
 
   /* ---- events ---- */
@@ -106,6 +116,18 @@ export class Sketch {
     }
   }
 
+  /** Something in a file could not be kept. Shown under the drawing once the structure is there. */
+  #importWarning(list) {
+    list.forEach((w) => console.warn(`[Chemica] ${w}`));
+    if (this.#reading) this.#reading.push(...list); // through the API: see importStructure
+    else {
+      // Opened, pasted or dropped in the editor window.
+      if (this.isEmpty()) this.#lost = [];
+      this.#lost.push(...list.filter((w) => !this.#lost.includes(w)));
+      this.#untold = [...list];
+    }
+  }
+
   /** One drawing action can raise several engine events; report it once. */
   #changed() {
     this.#bars.notice(null); // it described the drawing before this change
@@ -114,9 +136,11 @@ export class Sketch {
     this.#emit('changestart');
     setTimeout(() => {
       this.#changePending = false;
+      if (this.#untold.length) this.#bars.notice(this.#untold.splice(0).join(' '));
       if (this.#quiet) return;
       this.#snapshot?.(this.snapshot()); // first, as a listener may move the editor
       this.#emit('molchange');
+      if (this.#checking) this.showCheck().catch((e) => console.error(e));
     }, 0);
   }
 
@@ -201,13 +225,16 @@ export class Sketch {
   }
 
   /** Reads text completely before anything is shown; an unexplained empty result is an error. */
-  async #parse(source) {
+  async #parse(source, warnings = []) {
     this.#provider.lastError = null;
     let struct;
+    this.#reading = warnings;
     try {
       struct = await prepareStructToRender(source, this.#provider.service, this.#k);
     } catch (e) {
       throw new Error(`The structure could not be read: ${this.#provider.lastError?.message || e?.message || e}`, { cause: e });
+    } finally {
+      this.#reading = null;
     }
     struct.rescale();
     return struct;
@@ -228,7 +255,7 @@ export class Sketch {
   /** The text as the editor understands it, in its own format. The drawing is not touched. */
   async read(format, source) {
     if (isBlank(source) || isEmptyFile(format, source)) return new KetSerializer().serialize(new Struct());
-    return new KetSerializer().serialize(await this.#parse(source));
+    return new KetSerializer().serialize(await this.#queue(() => this.#parse(source)));
   }
 
   /** From here on nothing waits, so clear() cannot slip in between. */
@@ -249,9 +276,12 @@ export class Sketch {
         this.#wipe();
         return;
       }
-      const struct = await this.#parse(source);
+      const warnings = [];
+      const struct = await this.#parse(source, warnings);
       if (epoch !== this.#epoch) return; // cleared meanwhile
       this.#show(struct);
+      this.#lost = warnings;
+      this.#untold = [...warnings];
       this.#changed();
     });
   }
@@ -260,13 +290,16 @@ export class Sketch {
     const epoch = this.#epoch;
     return this.#queue(async () => {
       if (epoch !== this.#epoch || isBlank(source) || isEmptyFile(format, source)) return;
-      const struct = await this.#parse(source);
+      const warnings = [];
+      const struct = await this.#parse(source, warnings);
       if (epoch !== this.#epoch) return;
       if (this.isEmpty()) this.#show(struct);
       else {
         this.#dropTool();
         this.#addBeside(struct);
       }
+      this.#lost.push(...warnings);
+      this.#untold = [...warnings];
       this.#changed();
     });
   }
@@ -313,6 +346,7 @@ export class Sketch {
       case 'mrv': {
         const r = toMrv(this.isEmpty() ? { graph: { atoms: [], bonds: [] } } : await this.#provider.read(await k.getKet()));
         r.warnings.forEach((w) => console.warn(`[Chemica] ${w}`));
+        if (r.warnings.length) this.#bars.notice(r.warnings.join(' '));
         return r.text;
       }
       case 'smiles': return (await k.getSmiles(false)).replace(/\s+\|.*\|\s*$/s, ''); // extensions belong to cxsmiles
@@ -336,6 +370,53 @@ export class Sketch {
     return stereoLosses(this.#k.editor.struct(), EXPORTS[String(format || 'mrv').toLowerCase()]);
   }
 
+  /**
+   * Looks for likely mistakes. Atoms are numbered as in getSelection and setHighlight, from 1.
+   * @param {{ format?: string, show?: boolean|'problems' }} options format: also say what this export format
+   *   cannot store. show: mark the atoms and list the findings under the drawing, as the button does;
+   *   "problems" does so only if there are any.
+   */
+  validateStructure(options) {
+    const { format, show = false } = options || {};
+    if (format && !EXPORTS[String(format).toLowerCase()]) return Promise.reject(new Error(`Export format "${format}" is not supported`));
+    return this.#queue(async () => {
+      const struct = this.#k.editor.struct();
+      const ask = (text, types) => this.#provider.service.check({ struct: text, types });
+      const result = await checkStructure(struct, ask, { imported: this.#lost, exported: format ? this.getExportWarnings(format) : [] });
+      // Drawn on meanwhile: the numbers may no longer fit. The change starts a new check by itself.
+      if (show && struct === this.#k.editor.struct()) {
+        if (show !== 'problems' || result.errors.length || result.warnings.length) this.#showResult(result);
+        else if (this.#checking) this.hideCheck();
+      }
+      return result;
+    });
+  }
+
+  /** The Check Structure button. The list follows the drawing until it is closed. */
+  showCheck() {
+    this.#checking = true;
+    return this.validateStructure({ show: true });
+  }
+
+  #showResult(result) {
+    const mark = (items, color) => ({ ...this.#resolve(items.flatMap((f) => f.atoms), items.flatMap((f) => f.bonds)), rgroupAttachmentPoints: [], color });
+    this.#checking = true;
+    // Errors last, so that they win where both apply.
+    this.#marks.check = [mark(result.warnings, WARNING_COLOR), mark(result.errors, ERROR_COLOR)].filter((m) => m.atoms.length || m.bonds.length);
+    this.#paint();
+    this.#bars.findings(result, {
+      onPick: (f) => this.setSelection({ atoms: f.atoms, bonds: f.bonds }),
+      onClose: () => this.hideCheck(),
+    });
+  }
+
+  hideCheck() {
+    this.#checking = false;
+    this.#marks.check = [];
+    this.#paint();
+    this.#bars.findings(null);
+  }
+
   getSupportedFormats() {
     return {
       importFormats: [...IMPORTS],
@@ -355,6 +436,8 @@ export class Sketch {
 
   #wipe() {
     const { editor } = this.#k;
+    this.#lost = [];
+    this.#untold = [];
     if (!this.isEmpty()) editor.clear();
     editor.selection(null);
     this.#changed();
@@ -464,15 +547,21 @@ export class Sketch {
   }
 
   setHighlight(definitions) {
-    const { highlights } = this.#k.editor;
     const list = definitions || [];
     if (list.some((d) => d.uids)) throw new Error('setHighlight by "uids" is not supported; use "indexes"');
-    highlights.clear();
-    const made = list.map((d) => ({
+    this.#marks.page = list.map((d) => ({
       ...this.#resolve(d.indexes?.atoms, d.indexes?.bonds),
       rgroupAttachmentPoints: [],
       color: blend(d.style?.color || 'yellow', d.style?.opacity ?? 1),
     }));
+    this.#paint();
+  }
+
+  /** Colors set by the page and by Check Structure. */
+  #paint() {
+    const { highlights } = this.#k.editor;
+    highlights.clear();
+    const made = [...this.#marks.page, ...this.#marks.check];
     if (made.length) highlights.create(...made);
   }
 

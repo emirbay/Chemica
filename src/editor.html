@@ -11,7 +11,18 @@
       grid-template: "n n n" auto "w c e" minmax(0, 1fr) "m m m" auto "s s s" auto / auto minmax(0, 1fr) auto; }
     #chemica-editor { grid-area: c; min-width: 0; min-height: 0; position: relative; }
     .Ketcher-root [data-testid="canvas"], .Ketcher-root .cliparea { background-color: var(--chemica-canvas, #fff); }
-    .chemica-notice { grid-area: m; padding: 6px 12px; font: 13px/1.4 system-ui, sans-serif; color: #5c3d00; background: #fff4d6; border-top: 1px solid #e0b84c; }
+    .chemica-below { grid-area: m; min-width: 0; }
+    .chemica-check { font: 13px/1.4 system-ui, sans-serif; color: #333; background: #fff; border-top: 1px solid #cad3dd; }
+    .chemica-check-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 12px; }
+    .chemica-check-close { padding: 2px 10px; font: inherit; color: #333; background: #fff; border: 1px solid #cad3dd; border-radius: 4px; cursor: pointer; }
+    .chemica-check-list { max-height: 132px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+    .chemica-check-item { display: flex; gap: 8px; width: 100%; padding: 4px 12px; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-top: 1px solid #eef2f5; cursor: pointer; }
+    .chemica-check-item:disabled { cursor: default; }
+    .chemica-check-item:hover:enabled { background: #eef2f5; }
+    .chemica-check-kind { flex: none; width: 62px; border-radius: 4px; font-size: 12px; line-height: 18px; text-align: center; }
+    .chemica-check-error .chemica-check-kind { color: #fff; background: #b3261e; }
+    .chemica-check-warning .chemica-check-kind { color: #3d2c00; background: #ffd466; }
+    .chemica-notice { padding: 6px 12px; font: 13px/1.4 system-ui, sans-serif; color: #5c3d00; background: #fff4d6; border-top: 1px solid #e0b84c; }
     .chemica-error { color: #7a1410; background: #fde8e6; border-color: #e0908a; }
     .chemica-bar { display: flex; gap: 4px; padding: 4px; background: #fff; }
     .chemica-bar-north { grid-area: n; border-bottom: 1px solid #cad3dd; }

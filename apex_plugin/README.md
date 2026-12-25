@@ -24,6 +24,7 @@ Create a page item, set **Type** to *Chemica Structure Editor*, and use it like 
 | Storage Format | MOL V3000 (default), MOL V2000, MRV or SMILES. SMILES does not keep the layout. Values in any of the formats are opened |
 | SMILES Item | Optional item that receives the SMILES whenever the structure changes, by drawing or by `setValue()`. It is not touched when the page loads |
 | Editor Height (px) | 500 by default |
+| Check Structure | *Only with the button in the editor* (default), *Show problems, allow saving*, or *Show problems, do not save errors*. The last one keeps the old value and blocks the page until the errors are corrected. Warnings never block |
 
 - **Racemic (`&`) and either/or stereo:** MOL V2000 and SMILES cannot store it. With one of these as storage format, such a drawing is not saved: the user gets an error and the page cannot be submitted. MOL V3000 and MRV have no such limit. The SMILES item receives CXSMILES for these drawings, for example `C[C@H](O)CC |&1:1|`.
 - **CLOB columns:** edit the imported plug-in, tick **Session State Supports CLOB** under Standard Attributes, and save. Then set the item's **Session State > Data Type** to CLOB. Without this, values are limited to 32k (or 4k, depending on the database).
@@ -31,6 +32,7 @@ Create a page item, set **Type** to *Chemica Structure Editor*, and use it like 
 - The page cannot be submitted while a drawing is still being processed or cannot be saved. A stored value that cannot be opened is reported and left unchanged unless the user draws something new.
 - After changing the drawing from code, wait for the call before you read or submit: `await editor.clear()` returns once the item is up to date. Until then the item reports itself as not valid.
 - If code sets a value that is not a readable structure, the item reports itself as not valid until it gets a readable one, is cleared, or something is drawn. An unreadable value that was already stored is reported but does not block the page.
+- **Check Structure** looks at a drawing when it changes. A structure with errors that was already stored is marked but does not block the page. The check runs in the browser, so add a server-side validation where the data must be safe.
 - In JavaScript, `apex.item('P1_STRUCTURE').getValue()` and `.setValue('CCO')` work. For anything else: `chemicaApex.editor('P1_STRUCTURE').then((e) => e.exportStructure('png'))`.
 
 ## Pictures in reports

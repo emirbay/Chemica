@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const dir = new URL('.', import.meta.url);
 const read = (f) => readFileSync(new URL(f, dir), 'utf8').replace(/\r\n/g, '\n');
-const VERSION = '0.3.3';
+const VERSION = '0.4.0';
 const q = (s) => `'${s.replace(/'/g, "''")}'`;
 const text = (s) => `wwv_flow_string.join(wwv_flow_t_varchar2(\n${s.trimEnd().split('\n').map(q).join(',\n')}))`;
 const id = (n) => `wwv_flow_imp.id(${n})`;
@@ -88,6 +88,7 @@ const prefix = (type, name) => `nvl(wwv_flow_application_install.get_static_plug
     id: id(P + n), plugin_id: id(P), attribute_scope: q(scope), attribute_sequence: seq, display_sequence: seq * 10, ...a, is_translatable: false,
   });
   const values = [['MOL V3000 (reactions: RXN)', 'mol:V3'], ['MOL V2000 (reactions: RXN)', 'mol'], ['MRV (Marvin)', 'mrv'], ['SMILES (layout is not kept)', 'smiles']];
+  const checks = [['Only with the button in the editor', 'none'], ['Show problems, allow saving', 'report'], ['Show problems, do not save errors', 'block']];
   const body = call('create_plugin', {
     id: id(P), plugin_type: q(type), name: q(name), display_name: q('Chemica Structure Editor'),
     supported_component_types: q('APEX_APPLICATION_PAGE_ITEMS'), 'image_prefix ': ` ${prefix(type, name)}`,
@@ -117,7 +118,14 @@ const prefix = (type, name) => `nvl(wwv_flow_application_install.get_static_plug
     + attribute(4, 3, 'COMPONENT', {
       prompt: q('Editor Height (px)'), attribute_type: q('NUMBER'), is_required: true, default_value: q('500'),
       help_text: q('Height of the editor in pixels. At least 450 is recommended so that all tools are visible.'),
-    });
+    })
+    + attribute(5, 4, 'COMPONENT', {
+      prompt: q('Check Structure'), attribute_type: q('SELECT LIST'), is_required: true, default_value: q('none'), lov_type: q('STATIC'),
+      help_text: q('Looks for impossible valences, wrong aromatic rings, duplicate atom map numbers, missing stereochemistry, overlaps and more whenever the structure changes. Problems are marked in the drawing. Errors can prevent the page from being submitted; warnings never do. The check runs in the browser and does not replace validation in the database.'),
+    })
+    + checks.map(([d, r], i) => call('create_plugin_attr_value', {
+      id: id(P + 20 + i), plugin_attribute_id: id(P + 5), display_sequence: (i + 1) * 10, display_value: q(d), return_value: q(r),
+    })).join('');
   writeFileSync(new URL('item_type_plugin_chemica_structure_editor.sql', dir), script({ folder: 'item_type', name, body, files: file(P, P + 100, 'chemica-apex.js', js) }));
 }
 

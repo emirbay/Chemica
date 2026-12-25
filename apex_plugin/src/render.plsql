@@ -32,6 +32,7 @@ is
     l_format      varchar2(100)   := nvl(p_item.attribute_01, 'mol:V3');
     l_smiles_item varchar2(4000)  := p_item.attribute_02;
     l_height      pls_integer     := nvl(to_number(p_item.attribute_03 default null on conversion error), 500);
+    l_check       varchar2(100)   := p_item.attribute_04;
     l_id          varchar2(4000)  := apex_escape.html_attribute(p_item.name);
     l_value       clob;
 begin
@@ -66,6 +67,7 @@ begin
               || '{'
               || apex_javascript.add_attribute('base', l_base)
               || apex_javascript.add_attribute('smilesItem', l_smiles_item)
+              || apex_javascript.add_attribute('check', l_check)
               || apex_javascript.add_attribute('format', l_format, false, false)
               || '});'
         );

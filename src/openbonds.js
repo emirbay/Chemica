@@ -109,12 +109,8 @@ const pair = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
 
 const moleculesOf = (ket) => (ket.root?.nodes || []).filter((n) => n.$ref && ket[n.$ref]?.type === 'molecule').map((n) => ket[n.$ref]);
 
-/**
- * Double bonds that can be E or Z, as { bond, ends, ring }. In a chain of three
- * double bonds the first one is returned, with the ends of the chain: every
- * program understands "either" there, but not on the middle one.
- */
-function stereogenic(mol, isStated) {
+/** Neighbours and symmetry of one molecule. */
+function analyse(mol, isStated) {
   const atoms = mol.atoms || [];
   const near = atoms.map(() => []);
   for (const bond of mol.bonds || []) {
@@ -160,6 +156,9 @@ function stereogenic(mol, isStated) {
       // An atom on the axis of the ring, such as C4 in 4-methylcyclohexylidene.
       const others = near[at].map((n) => n.to);
       if (others.length < 3) continue;
+      // Flat atoms, and nitrogen, which turns inside out, have no two sides.
+      if (near[at].some((n) => n.bond.type === 4 || (n.bond.type === 2 && near[n.to].length === 1))) continue;
+      if (atoms[at].label === 'N' && !atoms[at].charge && others.length === 3) continue;
       const same = others.flatMap((p, i) => others.slice(i + 1).filter((q) => r[p] === r[q] && seen.has(p) && seen.has(q)).map((q) => [p, q]));
       if (same.some((two) => {
         const left = others.filter((o) => !two.includes(o));
@@ -168,6 +167,18 @@ function stereogenic(mol, isStated) {
     }
     return true;
   };
+
+  return { near, doublesAt, interchangeable, rank };
+}
+
+/**
+ * Double bonds that can be E or Z, as { bond, ends, ring }. In a chain of three
+ * double bonds the first one is returned, with the ends of the chain: every
+ * program understands "either" there, but not on the middle one.
+ */
+function stereogenic(mol, isStated) {
+  const atoms = mol.atoms || [];
+  const { near, doublesAt, interchangeable } = analyse(mol, isStated);
 
   /** Follows cumulated double bonds from one side of the bond to the end of the chain. */
   const endOf = (from, bond) => {
@@ -252,3 +263,33 @@ export const isStacked = (ket) => {
   const atoms = mols.flatMap((m) => m.atoms || []);
   return atoms.length > 1 && atoms.every((a) => a.location.every((v, i) => Math.abs(v - atoms[0].location[i]) < 1e-6));
 };
+
+/** E/Z double bonds of a drawing that are marked as open: crossed, or with a wavy bond at one end. */
+export function openDoubleBonds(mol) {
+  const wavy = new Set(mol.bonds.filter((b) => b.stereo === 4).map((b) => b.atoms[0]));
+  return stereogenic(mol, () => false).filter(({ bond, ends }) => bond.stereo === EITHER || ends.some((i) => wavy.has(i))).map(({ bond }) => bond);
+}
+
+/** Leaves out atoms of which two substituents are the same; the engine reports some of those as stereocenters. */
+export function trueCenters(mol, candidates) {
+  const { near, interchangeable, rank } = analyse(mol, () => false);
+  /** Size of the smallest ring through x, i and y. */
+  const ring = (i, x, y) => {
+    const far = new Map([[x, 2]]);
+    for (const [at, size] of far) {
+      if (at === y) return size + 1;
+      if (size < 8) for (const { to } of near[at]) if (to !== i && !far.has(to)) far.set(to, size + 1);
+    }
+    return Infinity;
+  };
+  /** The bridgeheads of norbornane or adamantane: the cage leaves no choice as long as two of its sides are the same. */
+  const caged = (i, to) => {
+    const inside = to.filter((x) => to.some((y) => x !== y && ring(i, x, y) < SMALLEST_RING));
+    const r = rank();
+    return inside.length === 3 && inside.every((x) => inside.every((y) => x === y || ring(i, x, y) < SMALLEST_RING)) && new Set(inside.map((x) => r[x])).size < 3;
+  };
+  return candidates.filter((i) => {
+    const to = near[i].map((n) => n.to);
+    return !caged(i, to) && !to.some((x, k) => to.slice(k + 1).some((y) => interchangeable(i, [x, y])));
+  });
+}

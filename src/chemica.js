@@ -27,7 +27,7 @@ const HOW = 'Pass the address of the folder that holds the contents of "dist", f
 const TIMEOUT = 60000;
 
 const PROXIED = [
-  'importStructure', 'pasteStructure', 'exportStructure', 'getExportWarnings', 'getSupportedFormats', 'isEmpty', 'clear',
+  'importStructure', 'pasteStructure', 'exportStructure', 'getExportWarnings', 'validateStructure', 'getSupportedFormats', 'isEmpty', 'clear',
   'getDisplaySettings', 'setDisplaySettings', 'getSelection', 'setSelection', 'setHighlight',
   'clean2d', 'aromatize', 'dearomatize', 'setServices', 'setAutoChirality', 'addTemplate',
 ];

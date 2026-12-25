@@ -22,11 +22,11 @@ def pic(s, w=200, h=140, base='#APP_FILES#dist/'):
     return tpl.replace('#STRUCTURE!ATTR#', escape(s, True)).replace('#WIDTH!ATTR#', str(w)).replace('#HEIGHT!ATTR#', str(h)).replace('#BASE_URL!ATTR#', base)
 with sync_playwright() as p:
     b = p.chromium.launch()
-    def page(value='', fmt='mol', extra='', base='/dist/'):
+    def page(value='', fmt='mol', extra='', base='/dist/', chk=None):
         pg = b.new_page(viewport={'width': 1000, 'height': 800}); pg.goto('http://127.0.0.1:8160/test/other.html')
         pg.set_content(f'<input id="P1_SMILES"><textarea id="P1_S" style="display:none">\n{escape(value)}</textarea><div id="P1_S_EDITOR" style="height:500px"></div><div id="rep">{extra}</div>')
         pg.evaluate(STUB); pg.add_script_tag(url='http://127.0.0.1:8160/apex_plugin/src/chemica-apex.js')
-        pg.evaluate("([f,b])=>chemicaApex.initItem('P1_S',{base:b,smilesItem:'P1_SMILES',format:f})", [fmt, base]); return pg
+        pg.evaluate("([f,b,c])=>chemicaApex.initItem('P1_S',{base:b,smilesItem:'P1_SMILES',format:f,check:c})", [fmt, base, chk]); return pg
     V = "()=>apex.item('P1_S').getValue()"
     pg = page(); pg.evaluate("()=>chemicaApex.editor('P1_S')"); pg.wait_for_timeout(300)
     check('empty item stays empty and unchanged', pg.evaluate(V) == '' and pg.evaluate('changes') == 0)
@@ -54,6 +54,11 @@ with sync_playwright() as p:
     pg = page('C1CC(('); r = pg.evaluate("async()=>{await chemicaApex.editor('P1_S');return items.P1_S.getValidity().valid}"); check('unreadable stored value does not block an untouched page', r is True, r); pg.close()
     pg = page('CCO'); r = pg.evaluate("async()=>{const e=await chemicaApex.editor('P1_S'),I=items.P1_S,w=()=>new Promise(r=>setTimeout(r,400)),o=[];const snap=()=>o.push([I.getValidity().valid,I.getValue()]);I.setValue('not a molecule((');await w();snap();o.push(I.getValidationMessage());I.setValue('CCN');await w();snap();I.setValue('C1CC((');await w();snap();await e.importStructure('smiles','CCC');await w();snap();I.setValue('C1CC((');await w();await e.clear();await w();snap();I.setValue('C1CC((');await w();I.setValue('');await w();snap();return o}")
     check('unreadable value set by the page is not valid', r[0] == [False, 'not a molecule(('] and 'could not be read' in r[1] and r[3] == [False, 'C1CC(('], r); check('and a new value, a drawing or clearing makes it valid again', r[2] == [True, 'CCN'] and r[4][0] and 'V2000' in r[4][1] and r[5] == [True, ''] and r[6] == [True, ''], r); pg.close()
+    for chk in ('none', 'report', 'block'):
+        pg = page('CCO', 'smiles', chk=chk); r = pg.evaluate("async()=>{const e=await chemicaApex.editor('P1_S'),I=items.P1_S,w=()=>new Promise(r=>setTimeout(r,500)),o=[],panel=()=>P1_S_EDITOR.querySelector('iframe').contentDocument.querySelectorAll('.chemica-check-item').length;const snap=()=>o.push([I.getValidity().valid,I.getValue(),P1_SMILES.value,panel()]);snap();await e.importStructure('smiles','CC(C)(C)(C)C');await w();snap();o.push(I.getValidationMessage());await e.importStructure('smiles','CC=CC');await w();snap();I.setValue('CN(C)(C)C');await w();snap();await e.importStructure('smiles','CCN');await w();snap();o.push(shownErrors.length);return o}")
+        ok = {'none': [True, True, 0], 'report': [True, True, 1], 'block': [False, False, 1]}[chk]
+        check('check before saving: ' + chk, r[0][0] and r[0][3] == 0 and r[1][0] == ok[0] and (r[1][1] != 'CCO') == ok[1] and r[1][3] == ok[2] and (chk != 'block' or 'five bonds' in r[2] and r[6] == 2) and r[3][0] and r[3][1] == 'CC=CC' and r[4][0] == ok[0] and r[5][0] and r[5][3] == 0 and r[5][1] == 'CCN', r); pg.close()
+    pg = page('CN(C)(C)C', chk='block'); r = pg.evaluate("async()=>{await chemicaApex.editor('P1_S');await new Promise(r=>setTimeout(r,300));return [items.P1_S.getValidity().valid,P1_S.value,P1_S_EDITOR.querySelector('iframe').contentDocument.querySelectorAll('.chemica-check-error').length]}"); check('check before saving: a stored error is shown but does not block an untouched page', r == [True, 'CN(C)(C)C', 1], r); pg.close()
     pg = page(base='/nowhere/'); pg.wait_for_timeout(800); check('wrong folder shows a clear message', 'Chemica Folder URL' in pg.inner_text('#P1_S_EDITOR'), pg.inner_text('#P1_S_EDITOR')); pg.close()
     DAMAGED = '\n  x\n\n  3  1  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0\n    1.3000    0.7500    0.0000 C   0  0\n    2.6000    0.0000    0.0000 Cl  0  0\n  1  2  1  0\n  2  3  1  0\nM  END\n'  # chloroethane with a wrong bond count: not ethane and HCl
     pg = page(extra=pic('CCO') + pic(mol) + pic(DAMAGED) + pic('') + ''.join(f'<p style="height:200px">{pic("C" * i)}</p>' for i in range(1, 30)))

@@ -14,7 +14,7 @@ def check(name, ok, info=''):
     global fails, n
     n += 1
     if not ok: fails += 1
-    print(('ok    ' if ok else 'FAIL  ') + name + ('' if ok else f'   {str(info)[:300]}'))
+    print(('ok    ' if ok else 'FAIL  ') + name + ('' if ok else f'   {str(info)[:1500]}'))
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={'width': 1100, 'height': 720}); ctx.grant_permissions(['clipboard-read', 'clipboard-write'])
@@ -174,6 +174,60 @@ with sync_playwright() as p:
     J("()=>s.importStructure('smiles','CCO')"); T0 = good[0].split('\n'); T1 = [*T0[:4], T0[4][:63] + '  9' + T0[4][66:], *T0[5:]]; T2 = [*T0[:7], '  1  2  0  0', *T0[8:]]
     r = J("async l=>{const o=[];for(const t of l){o.push(await s.importStructure('mol',t).then(()=>'accepted',e=>e.message),await s.exportStructure('smiles'))}await s.importStructure('smiles','CCN');o.push(await s.exportStructure('smiles'));return o}", ['\n'.join(T1), '\n'.join(T2)])
     check('a file with values that cannot be drawn is refused and breaks nothing', 'damaged' in r[0] and 'damaged' in r[2] and r[1] == r[3] == 'CCO' and r[4] == 'CCN', r)
+    # --- atom map numbers: 3D, SMILES, isotopes and stereo groups next to them
+    def num(q):
+        m = Chem.MolFromSmiles(q)
+        for a in m.GetAtoms(): a.SetAtomMapNum(a.GetIdx() + 1)
+        return Chem.MolToSmiles(m)
+    def solid(m, v3=False): h = Chem.AddHs(m); AllChem.EmbedMolecule(h, randomSeed=11); h = Chem.RemoveHs(h); return Chem.MolToV3KMolBlock(h) if v3 else Chem.MolToMolBlock(h)
+    cases = [num(q) for q in ('CC(C)[C@H](N)C(=O)O', 'CC(C)O', 'O[C@H](C(=O)O)[C@@H](O)C(=O)O', 'C[C@H]1CC[C@@H](C)CC1', 'C/C=C\\\\C(C)C', 'CC(C)(C)c1c[nH]cn1', 'C[N+](C)(C)CC(=O)[O-]', '[13CH3][C@@H](F)Cl')] + ['C[C@H]([OH:7])C(C)C', 'CC[CH2:2]O']; bad = []
+    for q in cases:
+        m = Chem.MolFromSmiles(q); want = can(m)
+        for n_, t in (('smiles', q), ('3D', solid(m)), ('3D V3000', solid(m, True))):
+            if n_ != 'smiles': x = Chem.MolFromMolBlock(t); Chem.AssignStereochemistryFrom3D(x); chiral = {a.GetAtomMapNum() or -a.GetIdx() - 1 for a in m.GetAtoms() if a.GetChiralTag()}; [a.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED) for a in x.GetAtoms() if (a.GetAtomMapNum() or -a.GetIdx() - 1) not in chiral]; want = can(x)  # numbers make equal groups differ: that is no stereocenter, but 3D does show the sides of a double bond
+            r = J("async t=>{await s.importStructure(null,t);return [await s.exportStructure('smiles'),await s.exportStructure('mol'),await s.exportStructure('mrv')]}", t)
+            bad += [(q, n_, i, can(f(x)), x[:120]) for i, (f, x) in enumerate(zip((Chem.MolFromSmiles, Chem.MolFromMolBlock, Chem.MolFromMrvBlock), r)) if can(Chem.MolFromSmiles(can(f(x)) or '')) != can(Chem.MolFromSmiles(want))]
+    check(f'atom maps: {len(cases)} molecules from SMILES and 3D', not bad, [q[1:] for q in bad])
+    r = J("async l=>{const o=[];for(const t of l){await s.importStructure('mol',t);o.push(await s.exportStructure('smiles'))}return o}", [solid(Chem.MolFromSmiles(q), v) for q in ('CC=CCl', '[CH3:1][CH:2]=[CH:3]Cl', 'C/C=C/Cl') for v in (False, True)]); check('3D: a double bond marked "either" stays open, others follow the coordinates', ['/' in x for x in r] == [False] * 4 + [True] * 2, r)
+    # equal groups told apart by their numbers: on the same sides as in the 3D file?
+    def sides(t): x = Chem.MolFromMolBlock(t); i = {a.GetAtomMapNum(): a.GetIdx() for a in x.GetAtoms()}; return abs(rdMolTransforms.GetDihedralDeg(x.GetConformer(), *[i[k] for k in (3, 4, 5, 6)])) < 90
+    from rdkit.Chem import rdMolTransforms; import re as _re2; r = []
+    for q in ('C1CCC(=C(C)C)CC1', 'CCCC(=C(C)C)CC'):
+        t = _re2.sub(r'(?m)^([ \d]{6}  2)  3', r'\1  0', solid(Chem.MolFromSmiles(num(q)))); o = J("async t=>{await s.importStructure('mol',t);return s.exportStructure('mol')}", t); r.append(sides(t) == sides(o))
+    check('atom maps: sides of a double bond as in 3D', all(r), r)
+    m = Chem.MolFromSmiles('[CH3:1][C@H:2]([OH:3])[CH:4]([CH3:5])[CH3:6] |&1:1|'); t = solid(m, True); r = J("async t=>{await s.importStructure('mol',t);return s.exportStructure('cxsmiles')}", t); check('atom maps: with a racemic centre in 3D', 'STERAC' in t and '&1' in r and r.count('@') == 1 and all(f':{i}]' in r for i in range(1, 7)), (r, 'STERAC' in t))
+    # --- SDF: separator missing or damaged; records of separate files
+    A, B = [J("async t=>{await s.importStructure('smiles',t);return s.exportStructure('mol')}", q) for q in ('CCO', 'CCN')]; P = '>  <SRC>\nlab\n\n$$$$\n'
+    r = J("async l=>{const o=[];for(const t of l)o.push(await s.importStructure(null,t).then(()=>s.exportStructure('sdf'),e=>e.message));return o}", [A + B, A + '>  <ID>\n1\n\n' + B + P, A + '$$$\n' + B + '$$$$\n', A + '$$$$\n' + B, A + '>  <NOTE>\nM  END is only text here\n\n$$$$\n'])
+    check('SDF: a missing separator is an error, never a lost molecule', all('$$$$" line' in x for x in r[:3]) and r[3].count('$$$$') == 2 and 'only text' in r[4], r)
+    r = J("async([a,b,c])=>{const o=[];await s.importStructure('sdf',a);o.push(await s.exportStructure('sdf'));await s.pasteStructure('sdf',b);o.push(await s.exportStructure('sdf'));await s.importStructure('sdf',a);await s.pasteStructure('smiles','[Na+]');o.push(await s.exportStructure('sdf'));return o}", [A + P, B + P, ''])
+    check('SDF: files with equal properties stay separate records', [x.count('$$$$') for x in r] == [1, 2, 1] and r[1].count('>  <SRC>\nlab') == 2 and 'chemica' not in ''.join(r), r)
+    # --- damaged charges
+    q = J("async()=>{await s.importStructure('smiles','C[N+](C)(C)C');return [await s.exportStructure('mrv'),await s.exportStructure('mol'),await s.exportStructure('mol:V3')]}"); g = 'formalCharge="1"'
+    r = J("async l=>{const o=[];for(const t of l)o.push(await s.importStructure(null,t).then(()=>s.exportStructure('smiles'),()=>'refused'));return o}", [q[0].replace(g, x) for x in ('formalCharge=""', 'formalCharge="1x"', 'formalCharge="0x1"', 'formalCharg="1"', 'formalcharge="1"')] + [q[1].replace('CHG  1   2   1', 'CHG  1   2   x'), q[1].replace('CHG  1   2   1', 'CHG  1   2'), q[1].replace('CHG  1   2   1', 'CHG  1   9   1'), q[2].replace('CHG=1', 'CHG=x'), *q])
+    check('a damaged charge is refused in MRV and MOL', g in q[0] and r[:9] == ['refused'] * 9 and all('N+' in x for x in r[9:]), r); J("()=>s.importStructure('smiles','CCO')")
+    # --- Check Structure: every kind of finding, nothing on good structures, numbering, button
+    CK = "async l=>{const o=[];for(const t of l){await s.importStructure(null,t);o.push(await s.validateStructure())}return o}"
+    codes = lambda r: sorted({(k[0].upper(), f['code'], *f['atoms']) for k in ('errors', 'warnings') for f in r[k]}); xyz = lambda els, xy, bs: bonds(els, xy, bs)
+    wrong = {'CC(C)(C)(C)C': [('E', 'INVALID_VALENCE', 2)], 'CN(C)(C)C': [('E', 'INVALID_VALENCE', 2)], 'c1cncc1': [('E', 'INVALID_AROMATICITY', 3)], 'c1cccc1': [('E', 'INVALID_AROMATICITY', 1, 2, 3, 4, 5)], 'c1ccc1': [('W', 'QUESTIONABLE_AROMATICITY', 1, 2, 3, 4)],
+      '[CH3:1][CH2:1]O': [('E', 'DUPLICATE_ATOM_MAP', 1, 2)], '[CH3:1][CH2:1]Br>>[CH3:1]O': [('E', 'DUPLICATE_ATOM_MAP', 1, 2)], 'C[CH2+]': [('W', 'UNUSUAL_CHARGE', 2)], 'CC(F)O': [('W', 'UNDEFINED_STEREOCENTER', 2)], 'CC=CC': [('W', 'UNDEFINED_DOUBLE_BOND', 2, 3)], 'C1CCC2CCCCC2C1': [('W', 'UNDEFINED_STEREOCENTER', 4), ('W', 'UNDEFINED_STEREOCENTER', 9)],
+      'C[C@H](C)O': [('W', 'WEDGE_WITHOUT_STEREOCENTER', 2)], 'CCO.CCC': [('W', 'DISCONNECTED_FRAGMENT', 4, 5, 6)], 'C[NH3+].O': [('W', 'UNBALANCED_CHARGE', 2)], '[CH3]': [('W', 'RADICAL', 1)], '*CC': [('W', 'QUERY_FEATURE', 1)],
+      xyz('CCCC', [(0, 0), (.87, .5), (1.73, 0), (1.74, .05)], [(1, 2, 1, 0), (2, 3, 1, 0), (1, 4, 1, 0)]): [('W', 'OVERLAPPING_ATOMS', 3, 4)], xyz('CCCC', [(0, 0), (1, 1), (1, 0), (0, 1)], [(1, 2, 1, 0), (3, 4, 1, 0), ]): [('W', 'DISCONNECTED_FRAGMENT', 3, 4), ('W', 'OVERLAPPING_BONDS', 1, 2, 3, 4)]}
+    r = J(CK, list(wrong)); bad = [(k[-60:], codes(x), v) for (k, v), x in zip(wrong.items(), r) if codes(x) != v or x['valid'] != (v[0][0] != 'E')]; check(f'check: {len(wrong)} faulty structures', not bad, bad)
+    good_ = ['CCO', 'c1ccccc1', 'c1cc[nH]c1', 'O=c1cc[nH]cc1', 'Cn1cnc2c1c(=O)n(C)c(=O)n2C', 'CC(=O)[O-].[Na+]', 'C[C@H](N)C(=O)O', 'C/C=C/C', 'C[N+](=O)[O-]', '[C-]#[O+]', 'CC[N+](C)(C)C.[Cl-]', 'CN(C)CC', 'CS(=O)(=O)c1ccccc1', 'CCOc1cc(CN2CCC(Nc3nc4ccccc4o3)CC2)ccc1OC', 'CCN.OC(=O)/C=C\\\\C(=O)O', 'CC1CCNCC1', '[CH3:1]Br>>[CH3:1]O', 'C[n+]1ccccc1.[I-]', 'OP(=O)(O)O', 'F[P-](F)(F)(F)(F)F.[K+]', 'c1cc[o+]cc1.[Cl-]', 'C1C2CC3CC1CC(C2)C3', 'NC12CC3CC(CC(C3)C1)C2', 'C1CC2CCC1C2']
+    r = J(CK, good_); bad = [(q, codes(x)) for q, x in zip(good_, r) if codes(x) or not x['valid']]; check(f'check: nothing to report on {len(good_)} good structures', not bad, bad)
+    r = J("""async()=>{const o={};s.clear();o.empty=await s.validateStructure();await s.importStructure('smiles','CC(C)(C)(C)CC(F)O');o.plain=await s.validateStructure();const H=()=>w.ketcher.editor.highlights.getAll().map(h=>[h.highlight.color,h.highlight.atoms.length].join());o.quiet=[H().length,!!w.document.querySelector('.chemica-check')];
+      let events=0;const count=()=>events++;s.on('molchange',count);s.setHighlight([{indexes:{atoms:'1'},style:{color:'#00ff00'}}]);const text=await s.exportStructure('ket');w.document.querySelector('[data-testid="Check Structure button"]').click();await new Promise(r=>setTimeout(r,400));o.shown=H();o.lines=[...w.document.querySelectorAll('.chemica-check-item')].map(x=>x.innerText.split('\\n')[0]);o.dialog=!!w.document.querySelector('[role=dialog]');
+      w.document.querySelector('.chemica-check-item').click();o.picked=s.getSelection().atoms;o.same=text===(await s.exportStructure('ket')).replace(/,\\s*"selected":\\s*true/g,'');o.events=events;await s.importStructure('smiles','CCO');await new Promise(r=>setTimeout(r,400));o.fixed=[w.document.querySelector('.chemica-check strong').textContent,H().length];w.document.querySelector('.chemica-check-close').click();o.closed=!w.document.querySelector('.chemica-check');s.setHighlight([]);s.off('molchange',count);
+      await s.importStructure('cxsmiles','C[C@@H](O)C(=O)O |&1:1|');o.export=[(await s.validateStructure({format:'mol'})).warnings.map(x=>x.code),(await s.validateStructure({format:'mrv'})).warnings.length];o.bad=await s.validateStructure({format:'xyz'}).catch(e=>e.message);return o}""")
+    check('check: result as documented', r['empty'] == {'valid': True, 'errors': [], 'warnings': []} and r['plain']['errors'] == [{'atom': 2, 'atoms': [2], 'bonds': [], 'code': 'INVALID_VALENCE', 'message': 'Carbon (atom 2) has five bonds, which is not possible.'}] and not r['plain']['valid'] and r['quiet'] == [0, False], r)
+    check('check: button marks atoms, lists findings, follows the drawing', len(r['shown']) == 3 and r['lines'] == ['Error', 'Warning'] and not r['dialog'] and r['picked'] == '2' and r['same'] and r['events'] == 0 and 'no problems' in r['fixed'][0] and r['fixed'][1] <= 1 and r['closed'], r); check('check: says what a format would lose', r['export'] == [['EXPORT_INFORMATION_LOST'], 0] and 'not supported' in r['bad'], r)
+    # --- import warnings are shown to the user, not only in the console
+    J("()=>s.importStructure('smiles','CCO')"); note = "()=>w.document.querySelector('.chemica-notice')?.textContent||''"; q = J("()=>s.exportStructure('mrv')").replace('</MDocument>', '<MTextBox id="o1"><Field name="text"><![CDATA[x]]></Field></MTextBox></MDocument>')
+    r = J("async t=>{await s.importStructure('mrv',t);await new Promise(r=>setTimeout(r,200));const a=w.document.querySelector('.chemica-notice')?.textContent||'';const v=await s.validateStructure();await s.importStructure('smiles','CC');await new Promise(r=>setTimeout(r,200));return [a,v,w.document.querySelector('.chemica-notice')?.textContent||'',(await s.validateStructure()).warnings.length]}", q)
+    check('import warning: shown under the drawing and in the check', 'Text boxes' in r[0] and [f['code'] for f in r[1]['warnings']] == ['IMPORT_INFORMATION_LOST'] and r[1]['valid'] and r[2] == '' and r[3] == 0, r)
+    J("()=>s.clear()"); fr0 = pg.frame_locator('#sketch'); open('/tmp/box.mrv', 'w').write(q); fr0.locator('[data-testid=open-file-button]:visible').first.click(); fr0.locator('input[type=file]').first.set_input_files('/tmp/box.mrv'); fr0.get_by_role('button', name='Open as New Project').click(); pg.wait_for_timeout(900)
+    r = [J(note), J("async()=>(await s.validateStructure()).warnings.map(x=>x.code)"), J("()=>s.exportStructure('smiles')")]; check('import warning: also for Open from File', 'Text boxes' in r[0] and r[1] == ['IMPORT_INFORMATION_LOST'] and r[2], r)
     # --- moving the editor in the page
     pm = ctx.new_page(); pm.goto(H + '/test/other.html'); pm.add_script_tag(url=H + '/dist/chemica.js')
     r = pm.evaluate("""async()=>{document.body.innerHTML='<div id=A style="height:400px"></div><div id=B style="height:400px"></div>';const el=document.createElement('chemica-editor');A.append(el);const e=await el.ready;let n=0,b=0;const wait=t=>new Promise(r=>setTimeout(r,t));

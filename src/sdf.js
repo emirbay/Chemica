@@ -7,7 +7,7 @@
  * are kept on every part of the record they came from.
  */
 
-/** Tells the records of a multi-record file apart. Kept in KET, never written to SDF. */
+/** Tells records apart, also those of files added one after the other with equal properties. Kept in KET, never written to SDF. */
 const RECORD = 'chemica:record';
 
 const lf = (s) => s.replace(/\r\n?/g, '\n');
@@ -43,7 +43,6 @@ const molecules = (ket) => ket.root.nodes.filter((n) => n.$ref).map((n) => ket[n
 
 /** One KET per record -> one KET, records side by side where they would overlap. */
 export function joinRecords(kets, records) {
-  const many = kets.length > 1;
   const file = Math.random().toString(36).slice(2, 8); // so records of two files never mix
   const out = { ...kets[0], root: { ...kets[0].root, nodes: [] } };
   for (const key of Object.keys(out)) if (/^mol\d+$/.test(key)) delete out[key];
@@ -58,12 +57,12 @@ export function joinRecords(kets, records) {
     for (const m of mols) {
       const name = `mol${n}`;
       n += 1;
-      const properties = [...records[i].properties.filter((p) => p.key !== RECORD), ...(many ? [{ key: RECORD, value: `${file}-${i + 1}` }] : [])];
+      const properties = [...records[i].properties.filter((p) => p.key !== RECORD), { key: RECORD, value: `${file}-${i + 1}` }];
       out[name] = {
         ...m,
         atoms: m.atoms?.map((a) => ({ ...a, location: [a.location[0] + dx, ...a.location.slice(1)] })),
         ...(m.stereoFlagPosition ? { stereoFlagPosition: { ...m.stereoFlagPosition, x: m.stereoFlagPosition.x + dx } } : {}),
-        ...(properties.length ? { properties } : {}),
+        properties,
       };
       out.root.nodes.push({ $ref: name });
     }

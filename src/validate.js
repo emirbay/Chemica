@@ -19,6 +19,24 @@ const ATOM = new RegExp(`^${NUM}\\s${NUM}\\s${NUM}\\s+\\S`);
 const ATOM_FIXED = /^[\s\d.+-]{30} ?\S/; // columns may touch: "  -10.0000-120.0000"
 const BOND = /^[ \d]{2}\d[ \d]{2}\d[ \d]{2}\d/;
 
+/** Another structure after the end of this one: the "$$$$" between two records is missing, and the second would be lost. */
+function checkTail(lines) {
+  let value = false; // inside the value of a property, where any text is fine
+  for (const l of lines) {
+    if (l.startsWith('>')) value = true;
+    else if (!l.trim()) value = false;
+    else if (!value && (/^M {2}END/.test(l) || /^[ \d]{6}.*V[23]000\s*$/.test(l))) fail('two structures follow each other without the "$$$$" line that separates records');
+  }
+}
+
+/** "M  CHG  2   4   1   6  -1": a bad value would leave the atom without its charge. */
+function checkProperty(line, atoms) {
+  const tag = line.slice(3, 6);
+  const t = line.slice(6).trim().split(/\s+/);
+  if (!t.every((x) => /^[-+]?\d+$/.test(x)) || t.length !== 1 + 2 * Number(t[0])) fail(`the line "${line.trim()}" is not valid`);
+  for (let i = 1; i < t.length; i += 2) if (t[i] < 1 || t[i] > atoms) fail(`"M  ${tag}" refers to atom ${t[i]}, but there are ${atoms} atoms`);
+}
+
 /** Checks one V2000/V3000 connection table; returns the number of atoms. */
 function checkMol(lines) {
   const at = lines.findIndex((l) => /V[23]000\s*$/.test(l));
@@ -41,6 +59,8 @@ function checkMol(lines) {
   const end = rest.findIndex((l) => /^M {2}END/.test(l));
   // Files from before the version stamp may lack "M  END".
   if (end < 0 && at >= 0) fail('the end marker "M  END" is missing');
+  for (const l of rest.slice(0, end < 0 ? 0 : end)) if (/^M {2}(CHG|RAD|ISO)/.test(l)) checkProperty(l, atoms);
+  if (end >= 0) checkTail(rest.slice(end + 1));
   const next = rest[0] || '';
   if (ATOM.test(next) && /[A-Za-z*]/.test(next.slice(30, 34))) fail('there are more atoms than the counts line says');
   if (BOND.test(next) && !/[A-Za-z]/.test(next)) fail('there are more bonds than the counts line says');
@@ -48,7 +68,9 @@ function checkMol(lines) {
 }
 
 function checkV3000(lines) {
-  if (!lines.some((l) => /^M {2}END/.test(l))) fail('the end marker "M  END" is missing');
+  const end = lines.findIndex((l) => /^M {2}END/.test(l));
+  if (end < 0) fail('the end marker "M  END" is missing');
+  checkTail(lines.slice(end + 1));
   return checkCtabs(logicalLines(lines.join('\n'))).reduce((n, c) => n + c, 0);
 }
 
@@ -79,7 +101,11 @@ function checkCtabs(lines) {
     else if (c && !section && /^COUNTS\b/.test(l)) {
       const t = l.split(/\s+/);
       c.want = [count(t[1], 'the atom count'), count(t[2], 'the bond count')];
-    } else if (c && section === 'ATOM') c.atoms += 1;
+    } else if (c && section === 'ATOM') {
+      c.atoms += 1;
+      const wrong = /\s((?:CHG|RAD|MASS|VAL)=(?![-+]?\d+(?:\s|$))\S*)/.exec(l);
+      if (wrong) fail(`"${wrong[1]}" of atom ${c.atoms} is not valid`);
+    }
     else if (c && section === 'BOND') c.bonds += 1;
   }
   if (c || !sizes.length) fail('a structure block is missing or not closed');

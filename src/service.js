@@ -26,8 +26,12 @@ const RXN = 'chemical/x-mdl-rxnfile';
 const SDF = 'chemical/x-sdf';
 const RDF = 'chemical/x-rdf';
 const SMILES = 'chemical/x-daylight-smiles';
+const CXSMILES = 'chemical/x-chemaxon-cxsmiles';
 /** The engine's usual layout draws large rings as regular polygons, which turns a trans double bond in the ring into cis. The "smart" one does not. */
 const KEEP_RINGS = { 'smart-layout': true };
+/** Temporary isotope numbers that no real isotope has; three digits are the most the formats allow. */
+const TAG = 500;
+const TAGS = 499;
 const V3000 = { 'molfile-saving-mode': '3000' };
 /** Single MOL block with at least one non-zero z coordinate. */
 const isMol3d = (s) => {
@@ -63,6 +67,26 @@ const isUnplacedMol = (s) => {
 };
 /** The engine lays these out by itself, without saying so. */
 const isUnplacedCml = (s) => typeof s === 'string' && /<(cml|molecule)\b/.test(s) && /<atom\b/.test(s) && !/\bx[23]\s*=|<coordinate/.test(s) && !isMrv(s);
+
+/**
+ * The engine writes atom map numbers into the SMILES of a reaction, but leaves
+ * them out for a molecule. So the atoms are marked, to put the numbers in afterwards.
+ */
+function tagMapped(text) {
+  const none = { ket: text, maps: [] };
+  if (!text.includes('"mapping"') || text.includes('"arrow"')) return none;
+  const ket = JSON.parse(text);
+  const maps = [];
+  for (const mol of Object.values(ket)) {
+    if (mol?.type !== 'molecule') continue;
+    for (const a of mol.atoms) {
+      if (!a.mapping || a.type || !/^[A-Z][a-z]?$/.test(a.label) || /^[AQXMRGL]$/.test(a.label)) continue;
+      maps.push({ map: a.mapping, isotope: a.isotope });
+      a.isotope = TAG + maps.length - 1;
+    }
+  }
+  return maps.length > TAGS ? none : { ket: JSON.stringify(ket), maps };
+}
 
 /**
  * KET for writing as MOL, RXN, SDF or MRV: rings such as pyrrole, where the
@@ -138,6 +162,16 @@ export class ChemicaServiceProvider {
           const result = await this.raw.convert({ ...data, struct: text, input_format: undefined }, ...rest);
           return data.output_format === RXN ? { ...result, struct: fixEither(result.struct) } : result;
         }
+      }
+    }
+    if (name === 'convert' && [SMILES, CXSMILES].includes(data.output_format) && isKet(struct)) {
+      const { ket, maps } = tagMapped(struct);
+      if (maps.length) {
+        const result = await this.raw.convert({ ...data, struct: ket }, ...rest);
+        return { ...result, struct: result.struct.replace(/\[(\d{3})([^\]]*)\]/g, (all, tag, body) => {
+          const m = maps[Number(tag) - TAG];
+          return m ? `[${m.isotope || ''}${body}:${m.map}]` : all;
+        }) };
       }
     }
     if (name === 'getInChIKey') {
@@ -243,32 +277,51 @@ export class ChemicaServiceProvider {
    * groups, so their atoms travel marked with an otherwise impossible isotope.
    */
   async flatten(graph, options) {
-    const smilesOf = async (g) => withoutExtras((await this.raw.convert({ struct: mol3dText(g), output_format: SMILES }, options)).struct);
-    const layout = async (smiles) => JSON.parse(await this.layOut(smiles, options));
-    const plain = await smilesOf(graph);
+    const smilesOf = async (tag) => {
+      const atoms = graph.atoms.map((a, i) => (tag(i) ? { ...a, props: { ...a.props, MASS: TAG + i } } : a));
+      return withoutExtras((await this.raw.convert({ struct: mol3dText({ ...graph, atoms }), output_format: SMILES }, options)).struct);
+    };
+    const plain = await smilesOf(() => false);
     const grouped = graph.atoms.filter((a) => /^(RAC|REL)/.test(a.stereoGroup || ''));
-    if (!grouped.length) return layout(plain);
+    const mapped = graph.atoms.some((a) => a.map);
+    if (!grouped.length && !mapped) return JSON.parse(await this.layOut(plain, options));
 
-    const lost = () => new ConversionError('The AND/OR stereo groups of this 3D structure cannot be kept');
-    const TAG = 500;
-    if (grouped.length > 400) throw lost();
-    const tags = new Map(grouped.map((a, i) => [a.id, TAG + i]));
-    const ket = await layout(await smilesOf({ ...graph, atoms: graph.atoms.map((a) => (tags.has(a.id) ? { ...a, props: { ...a.props, MASS: tags.get(a.id) } } : a)) }));
-    const atoms = Object.entries(ket).filter(([k]) => /^mol\d+$/.test(k)).flatMap(([, m]) => m.atoms || []);
-    let found = 0;
-    for (const a of atoms) {
-      if (!(a.isotope >= TAG)) continue;
-      const source = grouped[a.isotope - TAG];
-      if (!source || !a.stereoLabel) throw lost();
-      const [, kind, n] = /^(RAC|REL)(\d*)$/.exec(source.stereoGroup);
-      a.stereoLabel = `${kind === 'RAC' ? '&' : 'or'}${n || 1}`;
-      if (Number(source.props.MASS || 0)) a.isotope = Number(source.props.MASS);
-      else delete a.isotope;
-      found += 1;
+    // The SMILES has the atoms in another order. A number on every atom says which is which.
+    const failed = () => {
+      if (grouped.length) throw new ConversionError('The AND/OR stereo groups of this 3D structure cannot be kept');
+      this.onWarnings(['The atom map numbers of this 3D structure could not be kept.']);
+      return this.layOut(plain, options).then(JSON.parse);
+    };
+    if (graph.atoms.length > TAGS) return failed();
+    const tagged = await smilesOf(() => true);
+    // Two equal substituents are no longer equal once they are numbered, which looks like a stereocenter.
+    const real = new Set();
+    for (const [, tag] of tagged.matchAll(/\[(\d+)[^\]]*@[^\]]*\]/g)) {
+      const only = Number(tag) - TAG;
+      if (/\[\d{3}[^\]]*@/.test(await smilesOf((i) => i === only))) real.add(only);
     }
-    // Marking must not have created or removed a stereocenter.
+    const numbered = tagged.replace(/\[(\d+)([^\]]*)\]/g, (_, tag, rest) => {
+      const i = Number(tag) - TAG;
+      const mass = Number(graph.atoms[i]?.props.MASS || 0);
+      return `[${mass || ''}${real.has(i) ? rest : rest.replace(/@+/, '')}:${i + 1}]`;
+    });
+    const ket = JSON.parse(await this.layOut(numbered, options));
+    const atoms = Object.entries(ket).filter(([k]) => /^mol\d+$/.test(k)).flatMap(([, m]) => m.atoms || []);
+    let kept = 0;
+    for (const a of atoms) {
+      const source = graph.atoms[a.mapping - 1];
+      if (!source || source.label !== a.label.replace(/^[DT]$/, 'H')) return failed();
+      if (source.map) a.mapping = source.map;
+      else delete a.mapping;
+      const group = /^(RAC|REL)(\d*)$/.exec(source.stereoGroup || '');
+      if (!group) continue;
+      if (!a.stereoLabel) return failed();
+      a.stereoLabel = `${group[1] === 'RAC' ? '&' : 'or'}${group[2] || 1}`;
+      kept += 1;
+    }
+    // Numbering must not have created or removed a stereocenter.
     const centers = (plain.match(/\[[^\]]*@[^\]]*\]/g) || []).length;
-    if (found !== grouped.length || atoms.filter((a) => a.stereoLabel).length !== centers) throw lost();
+    if (atoms.length !== graph.atoms.length || kept !== grouped.length || atoms.filter((a) => a.stereoLabel).length !== centers) return failed();
     return ket;
   }
 

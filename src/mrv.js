@@ -400,7 +400,7 @@ export function mol3dText(g) {
   }
   for (const b of g.bonds) {
     if (b.type > 8) throw new ConversionError('3D structures with coordination or hydrogen bonds are not supported');
-    L.push(`${n3(at.get(b.refs[0]))}${n3(at.get(b.refs[1]))}${n3(b.type)}  0`);
+    L.push(`${n3(at.get(b.refs[0]))}${n3(at.get(b.refs[1]))}${n3(b.type)}${b.type === 2 && b.cfg === 2 ? '  3' : '  0'}`); // 3: "either", whatever the coordinates look like
   }
   for (const [key, code] of [['CHG', 'CHG'], ['RAD', 'RAD'], ['MASS', 'ISO']])
     for (const a of g.atoms) if (Number(a.props[key] || 0)) L.push(`M  ${code}  1 ${n3(at.get(a.id))} ${n3(a.props[key])}`);
@@ -442,6 +442,31 @@ const damaged = (what) => {
   throw new ConversionError(`MRV: the file is damaged: ${what}`);
 };
 
+const WHOLE = /^(formalCharge|isotope|hydrogenCount|mrvMap|mrvValence)$/;
+const VITAL = ['formalCharge', 'isotope', 'radical', 'hydrogenCount', 'elementType', 'mrvMap', 'mrvValence', 'mrvStereoGroup', 'order', 'queryType'];
+/** Are the words one typing error apart? */
+function near(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i += 1;
+  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
+}
+
+/** A charge that is skipped because it is damaged leaves another molecule behind. */
+function checkValues(e, known) {
+  const columns = Boolean(e.getAttribute('atomID') || e.getAttribute('bondID'));
+  for (const { name, value } of Array.from(e.attributes)) {
+    if (VITAL.includes(name)) {
+      if (!value.trim()) damaged(`"${name}" of <${e.localName}> has no value`);
+      if (WHOLE.test(name) && !value.trim().split(/\s+/).every((v) => /^[-+]?\d+$/.test(v) || v === '-')) damaged(`"${name}" of <${e.localName}> is "${value}"`);
+      if (!columns && /\s/.test(value.trim())) damaged(`"${name}" of <${e.localName}> has more than one value`);
+    } else {
+      const meant = VITAL.find((v) => v.toLowerCase() === name.toLowerCase() || (!known.test(name) && near(v, name)));
+      if (meant) damaged(`"${name}" of <${e.localName}> should probably be "${meant}"`);
+    }
+  }
+}
+
 /**
  * Structure data in a place where it would not be read means a damaged file.
  * Unknown elements are fine for annotation, but not where structure is expected.
@@ -465,6 +490,7 @@ function checkStructure(all, warnings) {
     if (name === 'bondarray' && attributes.length) damaged('bonds in an unknown notation');
     if (name === 'molecule' && attributes.some((a) => /^(atomID|elementType|[xyz][23]|atomRefs2)$/i.test(a.name))) damaged('atoms outside <atomArray>');
     const known = KNOWN[name === 'atomarray' ? 'atom' : name];
+    if (known) checkValues(e, known);
     const odd = known && attributes.find((a) => a.name !== 'atomID' && !known.test(a.name));
     if (odd) warnings.push(`Unknown property "${odd.name}" of <${e.localName}> was ignored.`);
   }

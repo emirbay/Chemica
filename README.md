@@ -102,9 +102,13 @@ Plain SMILES and SMARTS are written without the cis or trans of double bonds in 
 
 An aromatic ring such as pyrrole, imidazole or pyridone does not show which nitrogen has the hydrogen, and most programs cannot read it from MOL or MRV. A drawing with such a ring is therefore written with single and double bonds in MOL, RXN, SDF, RDF and MRV. Other drawings, such as benzene and pyridine, are written as drawn.
 
+### Atom map numbers
+
+Map numbers are kept in every format that has them, SMILES included (`[CH3:1][CH2:2][OH:3]`), and when a 3D structure is flattened. In a 3D structure with more than 499 atoms they are dropped, with a console warning.
+
 ### SDF
 
-Each record keeps its properties, and the parts of a salt stay in one record. Properties are not recalculated when a structure is edited, so a stored molecular weight can become outdated. A molecule drawn next to a single record becomes part of that record; next to several records it becomes a record of its own. In KET, the records of one file are told apart by an extra property, `chemica:record`. The name on the first line of a record is not kept, and only SDF (and KET) store properties.
+Each record keeps its properties, and the parts of a salt stay in one record. Properties are not recalculated when a structure is edited, so a stored molecular weight can become outdated. A molecule drawn next to a single record becomes part of that record; next to several records it becomes a record of its own. Files added one after the other stay separate records, even if their properties are equal. In KET, records are told apart by an extra property, `chemica:record`. The name on the first line of a record is not kept, and only SDF (and KET) store properties.
 
 ### MRV limits
 

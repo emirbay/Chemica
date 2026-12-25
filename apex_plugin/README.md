@@ -30,6 +30,7 @@ Create a page item, set **Type** to *Chemica Structure Editor*, and use it like 
 - **Read only** shows a picture, and the value is not submitted.
 - The page cannot be submitted while a drawing is still being processed or cannot be saved. A stored value that cannot be opened is reported and left unchanged unless the user draws something new.
 - After changing the drawing from code, wait for the call before you read or submit: `await editor.clear()` returns once the item is up to date. Until then the item reports itself as not valid.
+- If code sets a value that is not a readable structure, the item reports itself as not valid until it gets a readable one, is cleared, or something is drawn. An unreadable value that was already stored is reported but does not block the page.
 - In JavaScript, `apex.item('P1_STRUCTURE').getValue()` and `.setValue('CCO')` work. For anything else: `chemicaApex.editor('P1_STRUCTURE').then((e) => e.exportStructure('png'))`.
 
 ## Pictures in reports

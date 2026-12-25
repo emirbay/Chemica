@@ -192,9 +192,11 @@ window.chemicaApex = window.chemicaApex || (function () {
         const smiles = byCode && !error ? await readSmiles() : '';
         if (mine !== revision) return;
         shown = drawing;
-        problem = '';
+        // A value set by the page must not pass for a structure. A stored one is left alone:
+        // it would block a page on which nobody touched it.
+        problem = error && byCode ? 'The structure could not be read: ' + error.message : '';
         if (byCode) putSmiles(smiles);
-        if (error) showError('The stored structure could not be opened: ' + error.message);
+        if (error) showError(problem || 'The stored structure could not be opened: ' + error.message);
       });
     }
 
@@ -279,7 +281,11 @@ window.chemicaApex = window.chemicaApex || (function () {
         const forPage = { ...created };
         for (const method of CHANGES) {
           forPage[method] = async (...args) => {
-            const work = step(() => created[method](...args));
+            const work = step(async () => {
+              const result = await created[method](...args);
+              if (problem) shown = null; // so that the unreadable value is replaced even by an equal drawing
+              return result;
+            });
             const saved = save();
             try {
               return await work;

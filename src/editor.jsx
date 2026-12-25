@@ -60,7 +60,20 @@ async function start(ketcher) {
       e.stopPropagation();
       sketch.showCheck().catch((err) => bars.notice(err.message, true));
     }, true);
+    // Ketcher's own "Calculated Values" is a dialog with a few of these; ours stays open and follows the drawing.
+    window.addEventListener('click', (e) => {
+      if (!e.target.closest?.('[data-testid="Calculated Values button"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sketch.showProperties(!sketch.propertiesShown());
+    }, true);
     window.addEventListener('keydown', (e) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyC') {
+        e.preventDefault();
+        e.stopPropagation();
+        sketch.showProperties(!sketch.propertiesShown());
+        return;
+      }
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'KeyS') return;
       e.preventDefault();
       e.stopPropagation();

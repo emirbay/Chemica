@@ -19,7 +19,7 @@ const NONMETAL = /^(H|B|C|N|O|F|Si|P|S|Cl|As|Se|Br|Te|I|At)$/;
 const signed = (c) => `${c > 0 ? '+' : '−'}${Math.abs(c) > 1 ? Math.abs(c) : ''}`;
 
 /** The drawing as plain lists, atoms and bonds in the order the page counts them. */
-function flatten(struct) {
+export function flatten(struct) {
   const index = new Map([...struct.atoms.keys()].map((id, i) => [id, i]));
   const atoms = [...struct.atoms.values()].map((a) => ({
     label: a.label, x: a.pp.x, y: a.pp.y, charge: a.charge || 0, radical: a.radical || 0, isotope: a.isotope || 0, map: a.aam || 0,
@@ -38,7 +38,7 @@ function flatten(struct) {
 }
 
 /** One molecule in the engine's format, atoms in the same order. R-groups become different inert substituents. */
-function engineText({ atoms, bonds }) {
+export function engineText({ atoms, bonds }) {
   return JSON.stringify({
     root: { nodes: [{ $ref: 'mol0' }] },
     mol0: {
@@ -67,7 +67,7 @@ function parts(count, links) {
 }
 
 /** Bonds that are part of a ring. */
-function ringBonds({ atoms, bonds, near }) {
+export function ringBonds({ atoms, bonds, near }) {
   const order = new Array(atoms.length).fill(0);
   const low = new Array(atoms.length).fill(0);
   const inRing = new Set(bonds.keys());
@@ -101,7 +101,7 @@ function ringBonds({ atoms, bonds, near }) {
   return inRing;
 }
 
-const numbers = (text) => [...String(text || '').matchAll(/\(([\d,\s]+)\)/g)].flatMap((m) => m[1].split(',').map(Number)).filter(Number.isInteger);
+export const numbers = (text) => [...String(text || '').matchAll(/\(([\d,\s]+)\)/g)].flatMap((m) => m[1].split(',').map(Number)).filter(Number.isInteger);
 
 /**
  * @param {object} struct the editor's drawing

@@ -4,6 +4,7 @@
  */
 import { KetSerializer, prepareStructToRender, Struct, Vec2 } from 'ketcher-core';
 import { checkStructure } from './check.js';
+import { molecularProperties } from './properties.js';
 import { inspect, stereoLosses } from './gate.js';
 import { isMrv, toMrv, ConversionError } from './mrv.js';
 import { svgToRaster, prepareSvg } from './image.js';
@@ -51,6 +52,14 @@ const warnOnce = (() => {
   };
 })();
 
+/** Property, label and unit, in the order the panel shows them. */
+const LABELS = [
+  ['formula', 'Molecular formula'], ['molecularWeight', 'Molecular weight', ' g/mol'], ['exactMass', 'Exact mass', ' Da'], ['charge', 'Net charge'],
+  ['hBondDonors', 'H-bond donors'], ['hBondAcceptors', 'H-bond acceptors'], ['rotatableBonds', 'Rotatable bonds'],
+  ['logP', 'logP'], ['tpsa', 'TPSA', ' \u00c5\u00b2'], ['molarRefractivity', 'Molar refractivity'],
+  ['heavyAtoms', 'Heavy atoms'], ['rings', 'Rings'], ['aromaticRings', 'Aromatic rings'], ['fractionCsp3', 'Fraction sp\u00b3 carbon'],
+];
+
 const ERROR_COLOR = '#ff9a92';
 const WARNING_COLOR = '#ffe08a';
 
@@ -80,7 +89,9 @@ export class Sketch {
   #untold = [];
   #reading = null;
   #checking = false; // the list of Check Structure is open
+  #showingProperties = false;
   #marks = { page: [], check: [] };
+  #propertiesTurn = 0;
   #snapshot = null;
   /** Raised by clear(): work started before that must not reach the drawing. */
   #epoch = 0;
@@ -141,6 +152,7 @@ export class Sketch {
       this.#snapshot?.(this.snapshot()); // first, as a listener may move the editor
       this.#emit('molchange');
       if (this.#checking) this.showCheck().catch((e) => console.error(e));
+      if (this.#showingProperties) this.#fillProperties();
     }, 0);
   }
 
@@ -390,6 +402,47 @@ export class Sketch {
       }
       return result;
     });
+  }
+
+  /** Shows the properties under the drawing, or hides them. They follow the drawing. */
+  showProperties(show = true) {
+    this.#showingProperties = show !== false;
+    if (!this.#showingProperties) {
+      this.#bars.properties(null);
+      return Promise.resolve();
+    }
+    return this.#fillProperties();
+  }
+
+  propertiesShown() {
+    return this.#showingProperties;
+  }
+
+  /** Drawing is quick, the properties are not: only the last of a burst of changes is calculated. */
+  #fillProperties() {
+    const turn = (this.#propertiesTurn += 1);
+    return new Promise((r) => { setTimeout(r, 120); }).then(() => {
+      if (turn !== this.#propertiesTurn || !this.#showingProperties) return undefined;
+      return this.getProperties();
+    }).then(
+      (p) => {
+        if (turn !== this.#propertiesTurn || !this.#showingProperties) return;
+        if (p === undefined) return;
+        this.#bars.properties(p ? LABELS.map(([key, label, unit]) => [label, `${p[key]}${unit || ''}`, key === 'formula']) : 'Draw a structure to see its properties.');
+      },
+      (e) => {
+        if (turn !== this.#propertiesTurn || !this.#showingProperties) return;
+        this.#bars.properties(e.message);
+      },
+    );
+  }
+
+  /** Formula, weights, logP and so on; null for an empty drawing. Rejects for reactions, R-groups and impossible structures. */
+  getProperties() {
+    return this.#queue(() => molecularProperties(this.#k.editor.struct(), {
+      check: (text, types) => this.#provider.service.check({ struct: text, types }),
+      calculate: (text, properties) => this.#provider.service.calculate({ struct: text, properties }),
+    }));
   }
 
   /** The Check Structure button. The list follows the drawing until it is closed. */

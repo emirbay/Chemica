@@ -1,3 +1,20 @@
+/** C9H8O4 as C₉H₈O₄, with the charge raised. */
+function formula(text) {
+  const [, body, charge] = /^(.*?)([+-]\d*)?$/.exec(text);
+  const out = body.split(/(\d+)/).filter(Boolean).map((part) => {
+    if (!/^\d+$/.test(part)) return document.createTextNode(part);
+    const low = document.createElement('sub');
+    low.textContent = part;
+    return low;
+  });
+  if (charge) {
+    const high = document.createElement('sup');
+    high.textContent = charge.length > 1 ? charge.slice(1) + charge[0] : charge;
+    out.push(high);
+  }
+  return out;
+}
+
 /** Host-defined buttons (addButton / addTemplate) on any edge of the editor. */
 const SIDES = { N: 'north', S: 'south', W: 'west', E: 'east' };
 
@@ -5,6 +22,7 @@ export function createBars(root) {
   const bars = {};
   let shown = null;
   let panel = null;
+  let table = null;
   let area = null;
   /** Below the drawing: messages, and the list of Check Structure. */
   const below = () => {
@@ -80,6 +98,37 @@ export function createBars(root) {
       const { scrollTop = 0 } = panel.querySelector('ul') || {};
       panel.replaceChildren(head, ...(list.children.length ? [list] : []));
       list.scrollTop = scrollTop;
+    },
+    /** The properties panel; null closes it. values: [label, text][] or a message. */
+    properties(values) {
+      if (!values) {
+        table?.remove();
+        table = null;
+        return;
+      }
+      if (!table) {
+        table = document.createElement('section');
+        table.className = 'chemica-properties';
+        table.setAttribute('aria-label', 'Molecular properties');
+        table.setAttribute('role', 'status');
+        below().append(table);
+      }
+      if (typeof values === 'string') {
+        table.replaceChildren(Object.assign(document.createElement('p'), { className: 'chemica-properties-note', textContent: values }));
+        return;
+      }
+      const dl = document.createElement('dl');
+      for (const [label, text, isFormula] of values) {
+        const pair = document.createElement('div');
+        const name = document.createElement('dt');
+        name.textContent = label;
+        const value = document.createElement('dd');
+        if (isFormula) value.append(...formula(text));
+        else value.textContent = text;
+        pair.append(name, value);
+        dl.append(pair);
+      }
+      table.replaceChildren(dl);
     },
     add({ name, icon, side = 'N', onClick }) {
       const key = SIDES[String(side).toUpperCase()];

@@ -120,6 +120,31 @@ await editor.validateStructure({ show: 'problems' });  // the same, but only if 
 
 It finds likely mistakes, not all of them. It runs in the browser, so a database still needs its own validation.
 
+### Molecular properties
+
+The **Calculated Values** button (Alt+C) opens a panel under the drawing that follows it while you draw. From code:
+
+```js
+await editor.showProperties();       // open the panel; showProperties(false) closes it
+const p = await editor.getProperties();
+// { formula: 'C9H8O4', molecularWeight: 180.159, exactMass: 180.04226, charge: 0,
+//   hBondDonors: 1, hBondAcceptors: 3, rotatableBonds: 2, logP: 1.31, tpsa: 63.6,
+//   molarRefractivity: 44.71, heavyAtoms: 13, rings: 1, aromaticRings: 1, fractionCsp3: 0.11 }
+```
+
+`getProperties()` returns null for an empty drawing, and rejects for a reaction, R-groups, query atoms or an impossible valence.
+
+| Property | Meaning |
+| --- | --- |
+| `formula`, `molecularWeight`, `exactMass` | Hill formula, average mass in g/mol, monoisotopic mass in Da |
+| `charge`, `heavyAtoms`, `rings`, `aromaticRings` | Net charge; atoms other than hydrogen; smallest set of smallest rings |
+| `hBondDonors`, `hBondAcceptors`, `rotatableBonds` | Lipinski-style counts |
+| `logP`, `molarRefractivity` | Wildman–Crippen, J. Chem. Inf. Comput. Sci. 1999, 39, 868 |
+| `tpsa` | Topological polar surface area over N and O, Ertl et al., J. Med. Chem. 2000, 43, 3714 |
+| `fractionCsp3` | Carbons with four single bonds, as a fraction of all carbons |
+
+The definitions follow RDKit, so the values can be compared with it; `test/api.py` checks that on a set of molecules. Three differences are expected: the masses use the engine's current IUPAC atomic weights, where RDKit has older ones (up to about 0.05 g/mol for heavy halogens); the exact mass of an ion is given without the electrons it lost, as mass spectrometry states it, and RDKit keeps them; and for symmetric cages RDKit counts one ring more, because it adds rings that are equal by symmetry. The values are calculated in the browser from the drawing alone, so logP and TPSA are estimates, like any prediction of this kind.
+
 ### Racemic and either/or stereo
 
 MOL V2000, RXN V2000, SDF, CML, plain SMILES, SMARTS and InChI cannot store "racemic" (`&`) or "one of two enantiomers" (`or`) groups: such a drawing would come back as one definite enantiomer. Exporting it in one of these formats, by code or from the Save dialog, shows a notice under the drawing and a console warning. Use `mol:V3`, `rxn:V3`, `mrv` or `cxsmiles` to keep them. To check before saving:
@@ -170,6 +195,8 @@ python3 test/fuzz.py <folder of .mol/.mrv> # damages files at random and checks 
 python3 test/corpus.py <folder of .mrv>    # your own files, compared by RDKit
 ```
 
-`src/mrv.js` MRV and V3000 conversion · `src/validate.js` and `src/gate.js` checks on everything that is read or saved · `src/check.js` Check Structure · `src/sdf.js` SDF records · `src/reaction.js` reaction roles · `src/service.js` engine wrapper · `src/sketch.js` editor API · `src/chemica.js` host library.
+`src/mrv.js` MRV and V3000 conversion · `src/validate.js` and `src/gate.js` checks on everything that is read or saved · `src/check.js` Check Structure · `src/properties.js`, `src/smarts.js` and `src/aromatic.js` molecular properties · `src/sdf.js` SDF records · `src/reaction.js` reaction roles · `src/service.js` engine wrapper · `src/sketch.js` editor API · `src/chemica.js` host library.
+
+The logP and polar surface area patterns in `src/properties.js` come from [RDKit](https://github.com/rdkit/rdkit) (BSD 3-Clause); see `LICENSE-rdkit.txt` in `dist`.
 
 Chemica is not affiliated with Chemaxon or Certara; Marvin is their trademark. Keep the license files in `dist/` when you redistribute it.

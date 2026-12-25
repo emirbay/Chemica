@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from server import serve
 from playwright.sync_api import sync_playwright
 from rdkit import Chem, RDLogger
+from rdkit.Chem import rdMolDescriptors, Crippen, Descriptors
 RDLogger.DisableLog('rdApp.*')
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 serve(8130, root); serve(8131, root)
@@ -228,6 +229,35 @@ with sync_playwright() as p:
     check('import warning: shown under the drawing and in the check', 'Text boxes' in r[0] and [f['code'] for f in r[1]['warnings']] == ['IMPORT_INFORMATION_LOST'] and r[1]['valid'] and r[2] == '' and r[3] == 0, r)
     J("()=>s.clear()"); fr0 = pg.frame_locator('#sketch'); open('/tmp/box.mrv', 'w').write(q); fr0.locator('[data-testid=open-file-button]:visible').first.click(); fr0.locator('input[type=file]').first.set_input_files('/tmp/box.mrv'); fr0.get_by_role('button', name='Open as New Project').click(); pg.wait_for_timeout(900)
     r = [J(note), J("async()=>(await s.validateStructure()).warnings.map(x=>x.code)"), J("()=>s.exportStructure('smiles')")]; check('import warning: also for Open from File', 'Text boxes' in r[0] and r[1] == ['IMPORT_INFORMATION_LOST'] and r[2], r)
+    # --- molecular properties
+    r = J("async()=>{await s.importStructure('smiles','CC(=O)Oc1ccccc1C(=O)O');return s.getProperties()}")
+    aspirin = {'formula': 'C9H8O4', 'molecularWeight': 180.159, 'exactMass': 180.04226, 'hBondDonors': 1, 'hBondAcceptors': 3, 'charge': 0, 'rotatableBonds': 2}
+    check('properties: aspirin', all(r[k] == v for k, v in aspirin.items()) and abs(r['logP'] - 1.3101) < .01 and abs(r['tpsa'] - 63.6) < .01, r)
+    ELECTRON = 0.000548579909
+    def want(q):
+        m = Chem.MolFromSmiles(q)
+        return dict(formula=rdMolDescriptors.CalcMolFormula(m, separateIsotopes=True, abbreviateHIsotopes=True), molecularWeight=Descriptors.MolWt(m), exactMass=Descriptors.ExactMolWt(m) - ELECTRON * Chem.GetFormalCharge(m),
+                    charge=Chem.GetFormalCharge(m), hBondDonors=rdMolDescriptors.CalcNumHBD(m), hBondAcceptors=rdMolDescriptors.CalcNumHBA(m), rotatableBonds=rdMolDescriptors.CalcNumRotatableBonds(m),
+                    logP=Crippen.MolLogP(m), tpsa=rdMolDescriptors.CalcTPSA(m), molarRefractivity=Crippen.MolMR(m), heavyAtoms=m.GetNumHeavyAtoms(), rings=rdMolDescriptors.CalcNumRings(m),
+                    aromaticRings=rdMolDescriptors.CalcNumAromaticRings(m), fractionCsp3=rdMolDescriptors.CalcFractionCSP3(m))
+    tol = {'molecularWeight': .05, 'exactMass': .0005, 'logP': .006, 'tpsa': .006, 'molarRefractivity': .006, 'fractionCsp3': .006}
+    mols = ['CC(=O)Oc1ccccc1C(=O)O', 'Cn1cnc2c1c(=O)n(C)c(=O)n2C', 'CC(C)Cc1ccc(cc1)C(C)C(=O)O', 'c1cc[nH]c1', 'c1ccccc1', 'c1ccc2[nH]ccc2c1', 'O=c1cc[nH]cc1', 'C1CCOC1', 'CC(=O)[O-].[Na+]', 'C[N+](C)(C)CC(=O)[O-]',
+            'CC1(C)SC2C(NC(=O)Cc3ccccc3)C(=O)N2C1C(=O)O', 'C[C@H](CCCC(C)C)[C@H]1CC[C@@H]2[C@@]1(CC[C@H]3[C@H]2CC=C4[C@@]3(CC[C@@H](C4)O)C)C', 'OCC1OC(O)C(O)C(O)C1O', 'c1ccc(cc1)S(=O)(=O)N', 'CCOC(=O)c1ccccc1',
+            'FC(F)(F)c1ccccc1', '[13CH3]CO', 'CN=C=O', 'N#Cc1ccccc1', 'OP(=O)(O)O', 'C1CCC2CCCCC2C1', 'c1ccc2c(c1)ccc3ccccc32', 'CSCC[C@H](N)C(=O)O', 'Clc1ccccc1Cl', '[Na+].[Cl-]', 'C(C(=O)O)N', 'c1ccc(cc1)c1ccccc1', 'CCCCCCCC', 'O']
+    got = J("async l=>{const o=[];for(const t of l){await s.importStructure('smiles',t);o.push(await s.getProperties().catch(e=>e.message))}return o}", mols); bad = []
+    for q, mine in zip(mols, got):
+        w = want(q)
+        bad += [(q, k, mine.get(k), w[k]) for k in w if (abs(mine[k] - w[k]) > tol[k] if k in tol else mine[k] != w[k])] if isinstance(mine, dict) else [(q, mine)]
+    check(f'properties: {len(mols)} molecules against RDKit', not bad, bad[:4])
+    r = J("""async l=>{const o={};s.clear();o.empty=await s.getProperties();for(const [n,t] of [['rxn','CC>>CO'],['rgroup','*CC'],['query','[#6]C=CC']]){await s.importStructure(t==='[#6]C=CC'?'smarts':'smiles',t);o[n]=await s.getProperties().then(()=>'calculated',e=>e.message)}
+      await s.importStructure('mol',l[0]);o.plain=(await s.getProperties()).formula;return o}""", [bonds('CC', [(0, 0), (1.3, 0)], [(1, 2, 1, 0)])])
+    check('properties: empty, reactions, R-groups and queries', r['empty'] is None and 'not for reactions' in r['rxn'] and 'R-groups' in r['rgroup'] and 'query' in r['query'] and r['plain'] == 'C2H6', r)
+    r = J("""async()=>{const o={};const text=()=>w.document.querySelector('.chemica-properties')?.innerText.replace(/\\s+/g,' ')||'';
+      await s.importStructure('smiles','CCO');o.before=text();w.document.querySelector('[data-testid="Calculated Values button"]').click();await new Promise(r=>setTimeout(r,500));o.open=text();o.shown=s.propertiesShown();
+      await s.importStructure('smiles','CCN');await new Promise(r=>setTimeout(r,500));o.changed=text();await s.importStructure('smiles','CC>>CO');await new Promise(r=>setTimeout(r,500));o.rxn=text();
+      w.document.querySelector('[data-testid="Calculated Values button"]').click();await new Promise(r=>setTimeout(r,300));o.closed=[text(),s.propertiesShown()];o.dialog=!!w.document.querySelector('[role=dialog]');
+      await s.showProperties();await new Promise(r=>setTimeout(r,400));o.api=text();await s.showProperties(false);o.off=text();await s.importStructure('smiles','CCO');return o}""")
+    check('properties: panel opens with the button, follows the drawing, closes', 'C2H6O' in r['open'].replace(' ', '') and not r['before'] and r['shown'] and 'C2H7N' in r['changed'].replace(' ', '') and 'not for reactions' in r['rxn'] and r['closed'] == ['', False] and not r['dialog'] and r['api'] and not r['off'], r)
     # --- moving the editor in the page
     pm = ctx.new_page(); pm.goto(H + '/test/other.html'); pm.add_script_tag(url=H + '/dist/chemica.js')
     r = pm.evaluate("""async()=>{document.body.innerHTML='<div id=A style="height:400px"></div><div id=B style="height:400px"></div>';const el=document.createElement('chemica-editor');A.append(el);const e=await el.ready;let n=0,b=0;const wait=t=>new Promise(r=>setTimeout(r,t));

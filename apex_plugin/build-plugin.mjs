@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const dir = new URL('.', import.meta.url);
 const read = (f) => readFileSync(new URL(f, dir), 'utf8').replace(/\r\n/g, '\n');
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const q = (s) => `'${s.replace(/'/g, "''")}'`;
 const text = (s) => `wwv_flow_string.join(wwv_flow_t_varchar2(\n${s.trimEnd().split('\n').map(q).join(',\n')}))`;
 const id = (n) => `wwv_flow_imp.id(${n})`;

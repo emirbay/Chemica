@@ -34,4 +34,5 @@ await cp(`${out}/chemica.js`, `${out}/js/marvinjslauncher.js`);
 await cp('src/origin.js', `${out}/js/origin.js`);
 await writeFile(`${out}/gui/lib/promise-1.0.0.min.js`, '/* Promise is built into every supported browser. */\n');
 await cp('node_modules/indigo-ketcher/LICENSE', `${out}/LICENSE-ketcher-indigo.txt`);
+await cp('rdkit-license.txt', `${out}/LICENSE-rdkit.txt`);
 console.log('built', out);

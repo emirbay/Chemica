@@ -1,6 +1,6 @@
 {
   "name": "chemica",
-  "version": "0.5.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "description": "Embeddable chemical structure editor with a Marvin JS compatible API",

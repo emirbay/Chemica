@@ -39,9 +39,33 @@ window.chemica = {
 };
 window.marvin = window.chemica.marvin;
 
+/**
+ * Ketcher works out where a click landed from the drawing area's size as it was
+ * when the structure was drawn. Anything that changes that size afterwards - a
+ * panel under the drawing, a notice, the page resizing the editor - leaves the
+ * picture and the pointer a few centimetres apart until this is put right.
+ */
+function watchSize(ketcher) {
+  const area = document.getElementById('chemica-editor');
+  const render = () => ketcher.editor?.render;
+  if (typeof render()?.resizeViewBox !== 'function' || typeof ResizeObserver !== 'function') return;
+  let last = '';
+  new ResizeObserver(() => {
+    const size = `${area.clientWidth}x${area.clientHeight}`;
+    if (size === last || !area.clientWidth || !area.clientHeight) return; // hidden, or nothing moved
+    last = size;
+    try {
+      render().resizeViewBox();
+    } catch (e) {
+      console.warn('[Chemica] the drawing area could not be resized:', e.message);
+    }
+  }).observe(area);
+}
+
 async function start(ketcher) {
   try {
     await ketcher.structService.info(); // waits until the WebAssembly engine is up
+    watchSize(ketcher);
     const sketch = new Sketch(ketcher, provider, bars);
     window.marvin.sketcherInstance = sketch;
     // Structures pasted or dropped by the user, not ones loaded through the API.

@@ -258,6 +258,23 @@ with sync_playwright() as p:
       w.document.querySelector('[data-testid="Calculated Values button"]').click();await new Promise(r=>setTimeout(r,300));o.closed=[text(),s.propertiesShown()];o.dialog=!!w.document.querySelector('[role=dialog]');
       await s.showProperties();await new Promise(r=>setTimeout(r,400));o.api=text();await s.showProperties(false);o.off=text();await s.importStructure('smiles','CCO');return o}""")
     check('properties: panel opens with the button, follows the drawing, closes', 'C2H6O' in r['open'].replace(' ', '') and not r['before'] and r['shown'] and 'C2H7N' in r['changed'].replace(' ', '') and 'not for reactions' in r['rxn'] and r['closed'] == ['', False] and not r['dialog'] and r['api'] and not r['off'], r)
+    # --- the pointer must hit what is drawn, whatever else is on the page
+    J("()=>s.importStructure('smiles','OCCCCCN')"); pg.wait_for_timeout(500)
+    def hits_atom():
+        where = J("""()=>{const t=[...w.document.querySelectorAll('text')].filter(x=>x.textContent.trim()==='O')[0];
+            if(!t) return null;const r=t.getBoundingClientRect();const f=document.getElementById('sketch').getBoundingClientRect();
+            return {x:f.x+r.x+r.width/2,y:f.y+r.y+r.height/2}}""")
+        if not where: return 'not drawn'
+        pg.mouse.click(where['x'], where['y']); pg.wait_for_timeout(250)
+        picked = J("()=>s.getSelection()"); J("()=>s.setSelection(null)")
+        return picked['atoms']
+    r = [hits_atom()]
+    J("()=>s.showProperties()"); pg.wait_for_timeout(900); r.append(hits_atom())
+    J("()=>s.showProperties(false)"); J("()=>s.showCheck()"); pg.wait_for_timeout(900); r.append(hits_atom())
+    J("()=>s.hideCheck()"); pg.wait_for_timeout(500)
+    pg.evaluate("()=>{document.getElementById('sketch').style.height='480px'}"); pg.wait_for_timeout(800); r.append(hits_atom())
+    pg.evaluate("()=>{document.getElementById('sketch').style.height='650px'}"); pg.wait_for_timeout(800); r.append(hits_atom())
+    check('clicking hits the atom under the pointer, whatever is below the drawing', r == ['1'] * 5, r)
     # --- moving the editor in the page
     pm = ctx.new_page(); pm.goto(H + '/test/other.html'); pm.add_script_tag(url=H + '/dist/chemica.js')
     r = pm.evaluate("""async()=>{document.body.innerHTML='<div id=A style="height:400px"></div><div id=B style="height:400px"></div>';const el=document.createElement('chemica-editor');A.append(el);const e=await el.ready;let n=0,b=0;const wait=t=>new Promise(r=>setTimeout(r,t));

@@ -12,7 +12,8 @@ def check(name, ok, info=''):
     global bad, n
     n += 1; bad += not ok
     print(('ok    ' if ok else 'FAIL  ') + name + ('' if ok else '   ' + str(info)[:300]))
-STUB = """window.items={};window.shownErrors=[];window.changes=0;
+STUB = """window.items={};window.shownErrors=[];window.changes=0;window.warned=[];
+const oldWarn=console.warn;console.warn=(...a)=>{warned.push(a.join(' '));oldWarn(...a)};
 window.apex={env:{APP_FILES:'/'},message:{clearErrors:()=>{},showErrors:e=>shownErrors.push(...e)},
  item:Object.assign(n=>items[n]||{setValue:v=>document.getElementById(n).value=v,getValue:()=>document.getElementById(n).value},{create:(n,o)=>items[n]=o}),
  jQuery:e=>({trigger:(t,d)=>{e.dispatchEvent(new CustomEvent(t,{bubbles:true,detail:d}))}})};
@@ -22,11 +23,11 @@ def pic(s, w=200, h=140, base='#APP_FILES#dist/'):
     return tpl.replace('#STRUCTURE!ATTR#', escape(s, True)).replace('#WIDTH!ATTR#', str(w)).replace('#HEIGHT!ATTR#', str(h)).replace('#BASE_URL!ATTR#', base)
 with sync_playwright() as p:
     b = p.chromium.launch()
-    def page(value='', fmt='mol', extra='', base='/dist/', chk=None):
+    def page(value='', fmt='mol', extra='', base='/dist/', chk=None, items=None):
         pg = b.new_page(viewport={'width': 1000, 'height': 800}); pg.goto('http://127.0.0.1:8160/test/other.html')
         pg.set_content(f'<input id="P1_SMILES"><textarea id="P1_S" style="display:none">\n{escape(value)}</textarea><div id="P1_S_EDITOR" style="height:500px"></div><div id="rep">{extra}</div>')
         pg.evaluate(STUB); pg.add_script_tag(url='http://127.0.0.1:8160/apex_plugin/src/chemica-apex.js')
-        pg.evaluate("([f,b,c])=>chemicaApex.initItem('P1_S',{base:b,smilesItem:'P1_SMILES',format:f,check:c})", [fmt, base, chk]); return pg
+        pg.evaluate("([f,b,c,i])=>chemicaApex.initItem('P1_S',{base:b,smilesItem:'P1_SMILES',format:f,check:c,items:i})", [fmt, base, chk, items]); return pg
     V = "()=>apex.item('P1_S').getValue()"
     pg = page(); pg.evaluate("()=>chemicaApex.editor('P1_S')"); pg.wait_for_timeout(300)
     check('empty item stays empty and unchanged', pg.evaluate(V) == '' and pg.evaluate('changes') == 0)
@@ -59,6 +60,25 @@ with sync_playwright() as p:
         ok = {'none': [True, True, 0], 'report': [True, True, 1], 'block': [False, False, 1]}[chk]
         check('check before saving: ' + chk, r[0][0] and r[0][3] == 0 and r[1][0] == ok[0] and (r[1][1] != 'CCO') == ok[1] and r[1][3] == ok[2] and (chk != 'block' or 'five bonds' in r[2] and r[6] == 2) and r[3][0] and r[3][1] == 'CC=CC' and r[4][0] == ok[0] and r[5][0] and r[5][3] == 0 and r[5][1] == 'CCN', r); pg.close()
     pg = page('CN(C)(C)C', chk='block'); r = pg.evaluate("async()=>{await chemicaApex.editor('P1_S');await new Promise(r=>setTimeout(r,300));return [items.P1_S.getValidity().valid,P1_S.value,P1_S_EDITOR.querySelector('iframe').contentDocument.querySelectorAll('.chemica-check-error').length]}"); check('check before saving: a stored error is shown but does not block an untouched page', r == [True, 'CN(C)(C)C', 1], r); pg.close()
+    # --- page items filled with formats and properties, for indexed columns
+    MAP = "P1_INCHIKEY = inchikey\n P1_FORMULA=formula\nP1_MW = molecularWeight\nP1_LOGP = logP\nP1_DONORS = hBondDonors\nnonsense line\nP1_BAD = notAThing"
+    boxes = ''.join(f'<input id="P1_{q}">' for q in ('INCHIKEY', 'FORMULA', 'MW', 'LOGP', 'DONORS', 'BAD'))
+    pg = page(extra=boxes, items=MAP)
+    read = "()=>['P1_INCHIKEY','P1_FORMULA','P1_MW','P1_LOGP','P1_DONORS','P1_BAD','P1_SMILES'].map(n=>document.getElementById(n).value)"
+    pg.evaluate("()=>chemicaApex.editor('P1_S')"); pg.wait_for_timeout(400)
+    pg.evaluate("()=>apex.item('P1_S').setValue('CC(=O)Oc1ccccc1C(=O)O')"); pg.wait_for_timeout(1200); r = pg.evaluate(read)
+    check('page items: InChIKey and properties of aspirin', r[0] == 'BSYNRYMUTXBXSQ-UHFFFAOYSA-N' and r[1] == 'C9H8O4' and r[2] == '180.159' and r[3] == '1.31' and r[4] == '1' and r[6], r)
+    warn = pg.evaluate('()=>warned')
+    check('page items: a value that is not a format or property stays empty, with a warning', r[5] == '' and any('notAThing' in w for w in warn) and any('nonsense line' in w for w in warn), (r[5], warn[:3]))
+    pg.evaluate("()=>apex.item('P1_S').setValue('CCO')"); pg.wait_for_timeout(1000); r2 = pg.evaluate(read)
+    pg.evaluate("()=>apex.item('P1_S').setValue('C1((')"); pg.wait_for_timeout(900); r3 = pg.evaluate(read)
+    check('page items: follow the drawing and are emptied for an unreadable value', r2[0] == 'LFQSCWFLJHTTHZ-UHFFFAOYSA-N' and r2[1] == 'C2H6O' and r3 == [''] * 7, (r2, r3))
+    pg.evaluate("()=>apex.item('P1_S').setValue('CC>>CO')"); pg.wait_for_timeout(1000); r4 = pg.evaluate(read)
+    check('page items: a reaction has no properties, the rest stays empty', r4[1] == '' and r4[2] == '' and r4[6], r4); pg.close()
+    pg = page('CCO', extra='<input id="P1_INCHIKEY" value="from the table">', items='P1_INCHIKEY = inchikey')
+    pg.evaluate("()=>chemicaApex.editor('P1_S')"); pg.wait_for_timeout(900); before = pg.evaluate("()=>P1_INCHIKEY.value")
+    pg.evaluate("async()=>(await chemicaApex.editor('P1_S')).importStructure('smiles','CCN')"); pg.wait_for_timeout(900)
+    check('page items: kept on page load, rewritten once the drawing is edited', before == 'from the table' and pg.evaluate("()=>P1_INCHIKEY.value") == 'QUSNBJAOOMFDIB-UHFFFAOYSA-N', [before, pg.evaluate("()=>P1_INCHIKEY.value")]); pg.close()
     pg = page(base='/nowhere/'); pg.wait_for_timeout(800); check('wrong folder shows a clear message', 'Chemica Folder URL' in pg.inner_text('#P1_S_EDITOR'), pg.inner_text('#P1_S_EDITOR')); pg.close()
     DAMAGED = '\n  x\n\n  3  1  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0\n    1.3000    0.7500    0.0000 C   0  0\n    2.6000    0.0000    0.0000 Cl  0  0\n  1  2  1  0\n  2  3  1  0\nM  END\n'  # chloroethane with a wrong bond count: not ethane and HCl
     pg = page(extra=pic('CCO') + pic(mol) + pic(DAMAGED) + pic('') + ''.join(f'<p style="height:200px">{pic("C" * i)}</p>' for i in range(1, 30)))

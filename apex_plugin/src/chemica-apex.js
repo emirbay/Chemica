@@ -126,11 +126,28 @@ window.chemicaApex = window.chemicaApex || (function () {
   /** Calls that change the drawing. Through chemicaApex.editor() they finish only once the item is up to date. */
   const CHANGES = ['importStructure', 'pasteStructure', 'clear', 'clean2d', 'aromatize', 'dearomatize'];
 
-  /** options: { base, format, smilesItem, check }; check is "report" or "block", anything else means no check */
+  /** Values of getProperties(); anything else in a mapping is an export format. */
+  const PROPERTIES = ['formula', 'molecularWeight', 'exactMass', 'charge', 'hBondDonors', 'hBondAcceptors', 'rotatableBonds',
+    'logP', 'tpsa', 'molarRefractivity', 'heavyAtoms', 'rings', 'aromaticRings', 'fractionCsp3'];
+
+  /** "P1_KEY = inchikey" per line, also separated by commas or semicolons. */
+  function readMapping(text) {
+    const out = [];
+    for (const line of String(text || '').split(/[\n,;]+/)) {
+      const pair = /^\s*([A-Za-z_$][\w$]*)\s*=\s*([\w:+]+)\s*$/.exec(line);
+      if (pair) out.push({ item: pair[1], what: pair[2] });
+      else if (line.trim()) console.warn('[Chemica] this line does not say "PAGE_ITEM = value":', line.trim());
+    }
+    return out;
+  }
+
+  /** options: { base, format, smilesItem, items, check }; check is "report" or "block", anything else means no check */
   function initItem(name, options) {
     const field = document.getElementById(name);
     const host = document.getElementById(name + '_EDITOR');
     const format = options.format || 'mol:V3';
+    const filled = readMapping(options.items);
+    if (options.smilesItem && !filled.some((e) => e.item === options.smilesItem)) filled.unshift({ item: options.smilesItem, what: 'smiles' });
     let editor = null;
     let problem = ''; // blocks submit, so an old value is never saved silently
     let pending = 0; // above zero while the item may not match the drawing yet
@@ -153,20 +170,37 @@ window.chemicaApex = window.chemicaApex || (function () {
       apex.jQuery(field).trigger('change');
     }
 
-    function putSmiles(value) {
-      if (options.smilesItem && apex.item(options.smilesItem).getValue() !== value) apex.item(options.smilesItem).setValue(value);
+    function fillItems(list) {
+      for (const { item, value } of list) if (apex.item(item).getValue() !== value) apex.item(item).setValue(value);
     }
 
-    /** Racemic and either/or stereo needs CXSMILES; plain SMILES would name one enantiomer. */
-    async function readSmiles() {
-      if (!options.smilesItem) return '';
-      try {
-        const lossy = (await editor.getExportWarnings('smiles')).length > 0;
-        return await editor.exportStructure(lossy ? 'cxsmiles' : 'smiles');
-      } catch (e) {
-        console.warn('[Chemica] no SMILES for this drawing:', e.message);
-        return ''; // empty is honest, the previous molecule would not be
+    const blankItems = () => filled.map(({ item }) => ({ item, value: '' }));
+
+    /** The drawing as the other page items want it: export formats and properties. */
+    async function readItems() {
+      if (!filled.length) return [];
+      let properties;
+      if (filled.some((e) => PROPERTIES.includes(e.what))) {
+        properties = await editor.getProperties().catch((e) => {
+          console.warn('[Chemica] no properties for this drawing:', e.message);
+          return null;
+        });
       }
+      const out = [];
+      for (const { item, what } of filled) {
+        let value = '';
+        try {
+          if (PROPERTIES.includes(what)) value = properties ? String(properties[what] ?? '') : '';
+          // Racemic and either/or stereo needs CXSMILES; plain SMILES would name one enantiomer.
+          else if (what === 'smiles' && (await editor.getExportWarnings('smiles')).length) value = await editor.exportStructure('cxsmiles');
+          else if (!(await editor.isEmpty())) value = await editor.exportStructure(what);
+        } catch (e) {
+          console.warn(`[Chemica] no ${what} for this drawing:`, e.message);
+          value = ''; // empty is honest, the previous molecule would not be
+        }
+        out.push({ item, value });
+      }
+      return out;
     }
 
     function showError(message) {
@@ -197,14 +231,14 @@ window.chemicaApex = window.chemicaApex || (function () {
           await editor.clear();
           drawing = await editor.exportStructure(format);
         }
-        const smiles = byCode && !error ? await readSmiles() : '';
+        const values = byCode && !error ? await readItems() : [];
         const wrong = error ? '' : await check();
         if (mine !== revision) return;
         shown = drawing;
         // A value set by the page must not pass for a structure. A stored one is left alone:
         // it would block a page on which nobody touched it.
         problem = byCode ? (error ? 'The structure could not be read: ' + error.message : wrong) : '';
-        if (byCode) putSmiles(smiles);
+        if (byCode) fillItems(values);
         if (error || problem) showError(problem || 'The stored structure could not be opened: ' + error.message);
       });
     }
@@ -221,7 +255,7 @@ window.chemicaApex = window.chemicaApex || (function () {
           const value = losses.length ? null : await editor.exportStructure(format);
           if (value !== null && value === shown) return;
           const empty = await editor.isEmpty();
-          const smiles = await readSmiles();
+          const values = await readItems();
           const wrong = losses.length ? 'The drawing cannot be saved in this format. ' + losses[0] : await check();
           if (mine !== revision) return;
           shown = wrong ? null : value;
@@ -234,7 +268,7 @@ window.chemicaApex = window.chemicaApex || (function () {
           if (problem) apex.message.clearErrors(name);
           problem = '';
           store(empty ? '' : value);
-          putSmiles(smiles);
+          fillItems(values);
         } catch (e) {
           shown = null;
           if (mine === revision) problem = 'The drawing cannot be saved: ' + e.message;
@@ -247,9 +281,9 @@ window.chemicaApex = window.chemicaApex || (function () {
       setValue(value) {
         revision += 1;
         field.value = value === null || value === undefined ? '' : value;
-        putSmiles(''); // never next to the wrong molecule, not even while loading
+        fillItems(blankItems()); // never next to the wrong molecule, not even while loading
         if (editor) load(true);
-        else setEarly = Boolean(options.smilesItem);
+        else setEarly = filled.length > 0;
       },
       setFocusTo: () => host.querySelector('iframe') || host,
       getValidity: () => ({ valid: !problem && !pending && !setEarly }),

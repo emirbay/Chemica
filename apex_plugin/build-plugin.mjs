@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const dir = new URL('.', import.meta.url);
 const read = (f) => readFileSync(new URL(f, dir), 'utf8').replace(/\r\n/g, '\n');
-const VERSION = '0.5.0';
+const VERSION = '0.6.1';
 const q = (s) => `'${s.replace(/'/g, "''")}'`;
 const text = (s) => `wwv_flow_string.join(wwv_flow_t_varchar2(\n${s.trimEnd().split('\n').map(q).join(',\n')}))`;
 const id = (n) => `wwv_flow_imp.id(${n})`;
@@ -125,7 +125,15 @@ const prefix = (type, name) => `nvl(wwv_flow_application_install.get_static_plug
     })
     + checks.map(([d, r], i) => call('create_plugin_attr_value', {
       id: id(P + 20 + i), plugin_attribute_id: id(P + 5), display_sequence: (i + 1) * 10, display_value: q(d), return_value: q(r),
-    })).join('');
+    })).join('')
+    + attribute(6, 5, 'COMPONENT', {
+      prompt: q('Page Items to Fill'), attribute_type: q('TEXTAREA'), is_required: false,
+      help_text: q('Optional. One line per page item, as PAGE_ITEM = value, for storing the structure in indexed columns. '
+        + 'The value is an export format (smiles, cxsmiles, inchi, inchikey, mol, mol:V3, mrv, sdf) or a calculated property '
+        + '(formula, molecularWeight, exactMass, charge, hBondDonors, hBondAcceptors, rotatableBonds, logP, tpsa, molarRefractivity, '
+        + 'heavyAtoms, rings, aromaticRings, fractionCsp3). For example: P1_INCHIKEY = inchikey. The items are filled when the drawing '
+        + 'is changed, not when a stored value is opened, so an unchanged row keeps the values it was loaded with.'),
+    });
   writeFileSync(new URL('item_type_plugin_chemica_structure_editor.sql', dir), script({ folder: 'item_type', name, body, files: file(P, P + 100, 'chemica-apex.js', js) }));
 }
 

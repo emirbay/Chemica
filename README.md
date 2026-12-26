@@ -108,7 +108,7 @@ await editor.validateStructure({ show: 'problems' });  // the same, but only if 
 | `INVALID_AROMATICITY` | An aromatic ring cannot exist as drawn, or needs a hydrogen that is not stated |
 | `DUPLICATE_ATOM_MAP` | A map number is used twice in a molecule, or twice on one side of a reaction |
 | **Warnings** | |
-| `UNUSUAL_VALENCE` | A metal has an unusual number of bonds. How many a metal may have is not a settled rule, so this is never an error |
+| `UNUSUAL_VALENCE` | More bonds than usual, but in a place where that is normal: on a metal, on an atom bonded to a metal, or on a boron in a cage. None of these is a settled rule, so this is never an error |
 | `UNUSUAL_CHARGE`, `RADICAL` | A charge that is rare for the element, equal charges on neighbours, an unpaired electron |
 | `QUESTIONABLE_AROMATICITY` | A single aromatic ring without 4n+2 electrons |
 | `UNDEFINED_STEREOCENTER`, `UNDEFINED_DOUBLE_BOND` | The configuration is not stated |
@@ -182,7 +182,9 @@ These are refused with an error, because dropping them would change the molecule
 - trivalent radicals, R-group definitions, and atom query properties other than atom lists
 - several reactions in one document
 
-3D structures (MRV and MOL) are redrawn in 2D with matching wedges. Enhanced stereo (`or`/`and`) is kept on atoms, also from 3D files, but not on hindered-rotation (atropisomer) bonds.
+3D structures (MRV and MOL) are redrawn in 2D with matching wedges.
+One kind is not redrawn: a 3D structure with coordination or hydrogen bonds is shown as a projection of its own coordinates, because redrawing it makes the engine rewrite those bonds as charged covalent ones. The drawing then looks as it did in the file, and a warning says so.
+Deuterium and tritium (`D`, `T`) count as hydrogen, so heavy water is a compound with a formula and a weight, not a query. Enhanced stereo (`or`/`and`) is kept on atoms, also from 3D files, but not on hindered-rotation (atropisomer) bonds.
 A carbon atom that donates a coordinate bond loses its implicit hydrogens on import; other donor atoms were not affected in the one case tested.
 In a drawn reaction, put a `+` between separate reactants or products; without it they are exported as one molecule.
 

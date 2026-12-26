@@ -29,7 +29,8 @@ export function flatten(struct) {
   const atoms = [...struct.atoms.values()].map((a) => ({
     label: a.label, x: a.pp.x, y: a.pp.y, z: a.pp.z || 0, charge: a.charge || 0, radical: a.radical || 0, isotope: a.isotope || 0, map: a.aam || 0,
     implicitHCount: a.implicitHCount ?? undefined, valence: a.explicitValence >= 0 ? a.explicitValence : undefined, fragment: a.fragment,
-    query: Boolean(a.atomList || a.pseudo || a.rglabel || /^(R#|A|AH|Q|QH|X|XH|M|MH|\*|R|LP)$/.test(a.label)),
+    // D and T are hydrogen isotopes, which the editor keeps as pseudo atoms.
+    query: Boolean(a.atomList || (a.pseudo && !/^[DT]$/.test(a.label)) || a.rglabel || /^(R#|A|AH|Q|QH|X|XH|M|MH|\*|R|LP)$/.test(a.label)),
     asks: Boolean(a.atomList || /^(A|AH|Q|QH|X|XH|M|MH|\*)$/.test(a.label) || a.ringBondCount || a.substitutionCount || a.unsaturatedAtom || a.hCount
       || Object.values(a.queryProperties || {}).some((v) => v !== null && v !== undefined)),
   }));
@@ -141,11 +142,17 @@ export async function checkStructure(struct, ask, { imported = [], exported = []
       const sum = near[i].reduce((n, { bond }) => n + ({ 1: 1, 2: 2, 3: 3, 4: 1.5, [DATIVE]: 0, [HYDROGEN_BOND]: 0 }[bonds[bond].type] ?? 1), 0);
       const charge = atoms[i].charge ? ` with charge ${signed(atoms[i].charge)}` : '';
       const count = (n) => `${WORDS[n] || n} bond${n === 1 ? '' : 's'}`;
-      // How many bonds a metal may have is not a settled rule, so it is only worth a look.
-      if (!NONMETAL.test(atoms[i].label)) {
-        const dative = near[i].filter(({ bond }) => NO_VALENCE.includes(bonds[bond].type)).length;
+      // Rules for how many bonds an atom may have hold for the main group on its own.
+      // Metals, their neighbours and boron cages all break them legitimately.
+      const metalBound = near[i].filter(({ to }) => element(to) && !NONMETAL.test(atoms[to].label)).length;
+      const dative = near[i].filter(({ bond }) => NO_VALENCE.includes(bonds[bond].type)).length;
+      if (!NONMETAL.test(atoms[i].label))
         warn('UNUSUAL_VALENCE', [i], `${what(i)}${charge} has ${count(near[i].length)}${dative ? `, ${dative} of them dative` : ''}, which is unusual for this element.`);
-      } else error('INVALID_VALENCE', [i], `${what(i)}${charge} has ${count(Math.ceil(sum))}${atoms[i].implicitHCount ? ` and ${atoms[i].implicitHCount} hydrogen${atoms[i].implicitHCount > 1 ? 's' : ''}` : ''}, which is not possible.`);
+      else if (metalBound)
+        warn('UNUSUAL_VALENCE', [i], `${what(i)}${charge} has ${count(near[i].length)}, ${metalBound === 1 ? 'one of them' : `${WORDS[metalBound] || metalBound} of them`} to a metal. That is more than usual, but normal in a metal complex.`);
+      else if (atoms[i].label === 'B')
+        warn('UNUSUAL_VALENCE', [i], `${what(i)}${charge} has ${count(near[i].length)}. That is more than usual, but normal in a boron cluster.`);
+      else error('INVALID_VALENCE', [i], `${what(i)}${charge} has ${count(Math.ceil(sum))}${atoms[i].implicitHCount ? ` and ${atoms[i].implicitHCount} hydrogen${atoms[i].implicitHCount > 1 ? 's' : ''}` : ''}, which is not possible.`);
     }
 
     /* ---- charges and radicals ---- */

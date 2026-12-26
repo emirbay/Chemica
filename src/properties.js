@@ -244,7 +244,10 @@ export async function molecularProperties(struct, engine) {
 
   const text = engineText(mol.g);
   // A metal's number of bonds is not a settled rule, and does not stop the arithmetic.
-  const wrong = numbers((await engine.check(text, ['valence'])).valence).filter((i) => MAIN_GROUP.test(mol.g.atoms[i]?.label));
+  // As in Check Structure: only a main-group atom with no metal beside it is certainly wrong.
+  const beside = (i) => mol.g.near[i]?.some(({ to }) => mol.g.atoms[to] && !MAIN_GROUP.test(mol.g.atoms[to].label));
+  const wrong = numbers((await engine.check(text, ['valence'])).valence)
+    .filter((i) => MAIN_GROUP.test(mol.g.atoms[i]?.label) && mol.g.atoms[i].label !== 'B' && !beside(i));
   if (wrong.length) throw new Error(`Atom ${wrong[0] + 1} has an impossible number of bonds. Use Check Structure to see it.`);
   const mass = await engine.calculate(text, ['molecular-weight', 'monoisotopic-mass']);
 

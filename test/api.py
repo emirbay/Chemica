@@ -285,6 +285,28 @@ with sync_playwright() as p:
     check('dative and hydrogen bonds are not counted as bonds to the atom', not bad and all('UNUSUAL_VALENCE' not in x[1] for x in r[:1]), (bad, r))
     r2 = J("async t=>{await s.importStructure('mol',t);const v=await s.validateStructure();return [v.errors.map(e=>e.code),v.warnings.filter(w=>w.code==='UNUSUAL_VALENCE').map(w=>w.message)]}", bonds(['Co'] + ['N'] * 6, [(0, 0)] + ring, [(1, i + 2, 9, 0) for i in range(6)] + [(2, 3, 1, 0)]))
     check('a metal with an odd number of bonds is a warning, not an error', not r2[0] and (not r2[1] or 'dative' in r2[1][0]), r2)
+    # --- valences that only look impossible: metals, their neighbours, boron cages
+    ring6 = [(1.5 * math.cos(i * math.pi / 3), 1.5 * math.sin(i * math.pi / 3)) for i in range(6)]
+    hard = {'boron cluster': (bonds(['B'] * 7, [(0, 0)] + ring6, [(1, i + 2, 1, 0) for i in range(6)]), 'cluster'),
+            'carbon on a metal': (bonds(['C', 'Fe', 'C', 'C', 'C', 'C'], [(0, 0)] + ring6[:5], [(1, i + 2, 1, 0) for i in range(5)]), 'metal'),
+            'carbon with five carbons': (bonds(['C'] * 6, [(0, 0)] + ring6[:5], [(1, i + 2, 1, 0) for i in range(5)]), None),
+            'oxygen with a triple bond': (bonds(['O', 'C'], [(0, 0), (1.5, 0)], [(1, 2, 3, 0)]), None)}
+    r = J("async l=>{const o=[];for(const t of l){await s.importStructure('mol',t);const v=await s.validateStructure();o.push([v.errors.map(x=>x.message),v.warnings.filter(x=>x.code==='UNUSUAL_VALENCE').map(x=>x.message)])}return o}", [t for t, _ in hard.values()])
+    bad = [(n, x) for (n, (_, word)), x in zip(hard.items(), r) if (not x[0] and len(x[1]) == 1 and word in x[1][0]) != bool(word)]
+    check('valence: a warning for metals and boron cages, an error for a real mistake', not bad, (bad, r))
+    # --- a 3D file with coordination bonds is kept as it is, not redrawn flat
+    solid = lambda els, xyz, bs: '\n  t\n\n%3d%3d  0  0  0  0  0  0  0  0999 V2000\n' % (len(els), len(bs)) + ''.join('%10.4f%10.4f%10.4f %-3s 0  0\n' % (*p, e) for e, p in zip(els, xyz)) + ''.join('%3d%3d%3d%3d\n' % q for q in bs) + 'M  END\n'
+    r = J("""async t=>{await s.importStructure('mol',t);const st=w.ketcher.editor.struct();const kinds={};
+      [...st.bonds.values()].forEach(b=>{kinds[b.type]=(kinds[b.type]||0)+1});const v=await s.validateStructure();
+      return {kinds,z:[...st.atoms.values()].filter(a=>Math.abs(a.pp.z)>1e-6).length,atoms:st.atoms.size,
+              lost:v.warnings.filter(x=>x.code==='IMPORT_INFORMATION_LOST').map(x=>x.message),
+              threeD:v.warnings.some(x=>x.code==='THREE_D_COORDINATES'),errors:v.errors.length}}""",
+          solid(['N', 'B', 'C'], [(0, 0, .7), (0, 1.6, -.4), (1.4, -.8, 1.1)], [(1, 2, 9, 0), (1, 3, 1, 0)]))
+    check('3D file with coordination bonds opens, keeps them, and says it is a projection', r['kinds'] == {'1': 1, '9': 1} and r['z'] == 3 and not r['errors'] and r['threeD'] and any('projection' in m for m in r['lost']), r)
+    # --- deuterium and tritium are hydrogen, not query atoms
+    r = J("async t=>{await s.importStructure('mol',t);return [await s.getProperties(),await s.exportStructure('smiles')]}",
+          bonds(['D', 'O', 'D'], [(0, 0), (1.3, .75), (2.6, 0)], [(1, 2, 1, 0), (2, 3, 1, 0)]))
+    check('heavy water is a compound, not a query', r[0]['formula'] == 'D2O' and abs(r[0]['molecularWeight'] - 20.027) < .01 and r[1] == '[2H]O[2H]', r)
     # --- a structure with 3D coordinates is a projection: no wedges, and bonds cross
     r = J("""async()=>{await s.importStructure('smiles','C[C@H](N)C(=O)O');const k=JSON.parse(await s.exportStructure('ket'));
       k.mol0.atoms.forEach((a,i)=>{a.location[2]=(i%2?1:-1)*0.7});k.mol0.bonds.forEach(b=>{delete b.stereo});

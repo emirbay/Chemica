@@ -249,6 +249,12 @@ export class ChemicaServiceProvider {
     if (parsed.graph) {
       const solid = as3d(parsed.graph);
       if (solid) {
+        // Coordination and hydrogen bonds have no place in SMILES, so such a structure
+        // cannot be redrawn flat. It is kept as it is and shown as a projection.
+        if (solid.bonds.some((b) => b.type > 8)) {
+          this.onWarnings(['The 3D structure has coordination or hydrogen bonds, so it is shown as a projection of its 3D coordinates instead of being redrawn flat.']);
+          return (await this.raw.convert({ struct: molText(solid), output_format: KET }, options)).struct;
+        }
         // SMILES states 3D stereo explicitly, and laying it out draws the matching wedges.
         if (solid.sgroups.length) this.onWarnings(['S-groups were not kept when flattening the 3D structure.']);
         return JSON.stringify(await this.flatten(solid, options));

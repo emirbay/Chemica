@@ -134,7 +134,7 @@ wwv_flow_imp_shared.create_plugin(
 ,p_substitute_attributes=>true
 ,p_subscribe_plugin_settings=>true
 ,p_help_text=>'Draw and edit chemical structures and reactions. The Chemica library folder must be available on the web server.'
-,p_version_identifier=>'0.6.2'
+,p_version_identifier=>'0.6.3'
 ,p_files_version=>3
 );
 wwv_flow_imp_shared.create_plugin_attribute(

@@ -1,3 +1,6 @@
+import { mountIonization } from './ion-panel.js';
+import { keysOf, TIPS } from './keyboard.js';
+
 /** C9H8O4 as C₉H₈O₄, with the charge raised. */
 function formula(text) {
   const [, body, charge] = /^(.*?)([+-]\d*)?$/.exec(text);
@@ -24,6 +27,7 @@ export function createBars(root) {
   let panel = null;
   let table = null;
   let area = null;
+  let pkaDialog = null;
   /** Below the drawing: messages, and the list of Check Structure. */
   const below = () => {
     if (!area) {
@@ -99,8 +103,64 @@ export function createBars(root) {
       panel.replaceChildren(head, ...(list.children.length ? [list] : []));
       list.scrollTop = scrollTop;
     },
+    /** groups: [title, [keys, text][]][] */
+    shortcuts(groups) {
+      const make = (tag, className, ...content) => {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        el.append(...content);
+        return el;
+      };
+      root.querySelector('.chemica-keys')?.remove();
+      const dialog = make('dialog', 'chemica-keys');
+      dialog.setAttribute('aria-labelledby', 'chemica-keys-title');
+      const title = make('h2', '', 'Keyboard shortcuts');
+      title.id = 'chemica-keys-title';
+      const close = make('button', 'chemica-check-close', 'Close');
+      close.type = 'button';
+      close.addEventListener('click', () => dialog.close());
+      const columns = make('div', 'chemica-keys-columns', ...groups.map(([name, rows]) => make('section', '', make('h3', '', name),
+        make('dl', '', ...rows.map(([keys, text]) => make('div', '', make('dt', '', ...keysOf(keys).map((k) => make('kbd', '', k))), make('dd', '', text)))))));
+      dialog.append(make('div', 'chemica-keys-head', title, close), make('p', '', TIPS), columns);
+      dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); }); // beside it
+      dialog.addEventListener('keydown', (e) => e.stopPropagation()); // not for the drawing
+      dialog.addEventListener('close', () => dialog.remove());
+      root.append(dialog);
+      dialog.showModal();
+    },
+    ionization(editor) {
+      if (pkaDialog?.open) {
+        if (!editor) pkaDialog.close();
+        return;
+      }
+      if (!editor) return;
+      const dialog = document.createElement('dialog');
+      pkaDialog = dialog;
+      dialog.className = 'chemica-keys';
+      dialog.style.width = 'min(520px, calc(100% - 24px))';
+      dialog.setAttribute('aria-label', 'Ionization and pKa');
+      const title = document.createElement('div');
+      title.className = 'chemica-keys-head';
+      const close = document.createElement('button');
+      close.className = 'chemica-check-close';
+      close.type = 'button';
+      close.textContent = 'Close';
+      close.onclick = () => dialog.close();
+      title.append('Ionization and pKa', close);
+      const holder = document.createElement('div');
+      dialog.append(title, holder);
+      root.append(dialog);
+      dialog.showModal();
+      const panel = mountIonization(holder, editor);
+      dialog.addEventListener('keydown', (e) => e.stopPropagation());
+      dialog.addEventListener('close', () => {
+        panel.destroy();
+        dialog.remove();
+        if (pkaDialog === dialog) pkaDialog = null;
+      });
+    },
     /** The properties panel; null closes it. values: [label, text][] or a message. */
-    properties(values) {
+    properties(values, onIonization) {
       if (!values) {
         table?.remove();
         table = null;
@@ -127,6 +187,17 @@ export function createBars(root) {
         else value.textContent = text;
         pair.append(name, value);
         dl.append(pair);
+      }
+      if (onIonization) {
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'chemica-check-close';
+        open.textContent = 'Ionization & pKa';
+        open.style.cssText = 'align-self:center;min-height:30px;color:#1854b4;justify-self:start';
+        open.onclick = onIonization;
+        const item = document.createElement('div');
+        item.append(open);
+        dl.append(item);
       }
       table.replaceChildren(dl);
     },

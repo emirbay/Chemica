@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7,62 +7,280 @@
 <!-- The only include a page needs -->
 <script src="../dist/chemica.js"></script>
 <style>
-  body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: #1f2933; background: #f4f6f8; }
-  main { max-width: 1240px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 320px; }
-  header { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
-  h1 { font-size: 20px; margin: 0; }
-  header a { display: flex; color: inherit; } header a:hover { color: #52606d; }
-  #sketch { height: 640px; background: #fff; border: 1px solid #cbd2d9; }
-  aside { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  textarea { flex: 1; min-height: 260px; font: 12px/1.45 ui-monospace, monospace; padding: 8px; border: 1px solid #cbd2d9; resize: vertical; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; }
-  button, select { font: inherit; padding: 6px 12px; border: 1px solid #9aa5b1; border-radius: 4px; background: #fff; cursor: pointer; }
-  button:hover { background: #e4e7eb; }
-  #msg { min-height: 21px; margin: 0; } #msg.bad { color: #b42318; }
-  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+:root{--blue:#1754bb;--ink:#142f40;--low:#526978;--border:#d7e2e9;--paper:#f2f6f9;--bad:#b42318;--warn:#974100}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--paper)}
+h1,h2,p,dl,dd,ul{margin:0;padding:0}button,input,select,textarea{font:inherit;color:inherit}button,select{cursor:pointer}
+a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+button,select,input,textarea{background:#fff;border:1px solid #c9d6e0;border-radius:7px;padding:7px 12px}
+button{font-weight:550}button:hover{color:var(--blue);background:#eff6ff}
+:focus-visible{outline:3px solid #89afdf;outline-offset:3px}
+:disabled{opacity:.55;cursor:default}
+header{background:#fff;border-bottom:1px solid var(--border)}
+.wrap{width:min(1540px,95%);margin:auto}
+nav,.brand,.row,.bar,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav,.bar,footer{justify-content:space-between}
+nav{min-height:74px;padding:12px 0}
+.brand{gap:9px;letter-spacing:-.6px;font-weight:670;font-size:22px}
+.brand svg{width:33px;height:34px}
+h1{font-size:18px;font-weight:520;padding-left:20px;margin-left:11px;border-left:1px solid var(--border);letter-spacing:-.2px}
+.tag{padding:3px 6px;color:var(--low);border-radius:4px;background:var(--paper);font:500 11px/1.4 ui-monospace,monospace;letter-spacing:0}
+.tag:empty{display:none}
+.primary{color:white;background:var(--blue);border-color:var(--blue)}
+.primary:hover{color:white;background:#124498}
+.icon{display:flex;color:var(--ink)}.icon:hover{color:var(--blue)}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(413px,1fr);gap:19px;padding-top:22px;align-items:start}
+.card{border:1px solid var(--border);border-radius:13px;overflow:hidden;box-shadow:0 3px 6px #0c395006;background:white;min-width:0}
+.bar{padding:13px 16px;border-bottom:1px solid var(--border)}
+.bar h2{font-size:16px;letter-spacing:-.2px}
+select{max-width:100%;padding-right:8px}
+#drawing{height:clamp(495px,61vh,760px);min-width:0}
+#drawing iframe{display:block}
+form{display:flex;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border);padding:12px 16px;gap:9px}
+form label{font-size:12px;font-weight:600;color:var(--low);letter-spacing:.5px}
+form input{font:13px/1.4 ui-monospace,Menlo,monospace;min-width:130px;flex:1;padding:9px}
+#report{padding:0 16px 12px;color:var(--warn);font-size:13px}
+#report:empty{display:none}
+#report.ok{color:var(--low)}
+[role=tablist]{display:flex;border-bottom:1px solid var(--border);overflow-x:auto}
+[role=tab]{flex:1;border:0;border-radius:0;border-bottom:3px solid transparent;padding:13px 10px 10px;white-space:nowrap;color:var(--low);background:none}
+[role=tab][aria-selected=true]{color:var(--blue);border-bottom-color:var(--blue)}
+[role=tab] b{font:600 11px/1 ui-monospace,monospace;padding:2px 5px;border-radius:8px;margin-left:4px;color:#fff;background:var(--warn)}
+[role=tab] b.bad{background:var(--bad)}[role=tab] b:empty{display:none}
+[role=tabpanel]{min-height:180px}[role=tabpanel][hidden]{display:none}
+.pad{padding:14px 16px;display:grid;gap:10px}
+textarea{width:100%;min-height:330px;font:12px/1.45 ui-monospace,Menlo,monospace;padding:9px;resize:vertical}
+.note{color:var(--low);font-size:13px}.note.bad{color:var(--bad)}
+#problems{list-style:none}
+#problems li{border-top:1px solid var(--border)}#problems li:first-child{border:0}
+#problems button{display:grid;grid-template-columns:auto 1fr;gap:9px;width:100%;text-align:left;border:0;border-radius:0;padding:9px 2px;font-weight:400}
+#problems i{font:600 11px/1.9 ui-monospace,monospace;font-style:normal;color:var(--warn)}#problems .bad i{color:var(--bad)}
+#values div{display:flex;justify-content:space-between;gap:12px;padding:7px 2px;border-top:1px solid var(--border)}
+#values div:first-child{border:0}#values dt{color:var(--low)}#values dd{font-variant-numeric:tabular-nums;font-weight:550;text-align:right}
+.libraryrow{padding:10px 16px;border-top:1px solid var(--border);display:flex;justify-content:flex-end}
+.libraryrow button{display:flex;gap:8px;align-items:center}
+footer{padding:16px 0 21px;color:var(--low);font-size:12px}
+dialog{width:min(710px,94%);padding:0;max-height:86vh;border:1px solid var(--border);border-radius:14px;color:var(--ink);box-shadow:0 8px 60px #11263838}
+dialog::backdrop{background:#142e4070;backdrop-filter:blur(2px)}
+#catalog{padding:18px 20px;background:white;position:sticky;top:0;border-bottom:1px solid var(--border)}
+#catalog .bar{padding:0;border:0}
+#catalog h2{font-size:21px}
+#catalog p{margin:4px 0 10px;color:var(--low)}
+#search{width:100%}
+#entries{padding:0 20px 12px}
+.record{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:16px;padding:11px 0;border-bottom:1px solid var(--border)}
+.record small{display:block;font:12px/1.6 ui-monospace,monospace;color:var(--low);overflow-wrap:anywhere}
+.record strong{font-variant-numeric:tabular-nums;font-weight:550}
+.record a{font-size:12px}
+@media(min-width:1500px){#drawing{height:clamp(590px,63vh,830px)}}
+@media(max-width:1070px){.grid{grid-template-columns:minmax(0,1fr) 385px;gap:12px}.bar{gap:8px}.row{gap:8px}}
+@media(max-width:920px){.grid{grid-template-columns:1fr;padding-top:12px}.bar{padding:10px 12px}#drawing{height:475px}.brand{font-size:19px}h1{font-size:16px}}
+@media(max-width:610px){section.card .bar .row{flex:1;flex-wrap:nowrap}#examples{flex:1;min-width:0}nav{gap:8px}.brand{gap:7px;letter-spacing:-.35px}.brand svg{width:27px}h1{display:none}section.card .bar h2{display:none}#drawing{height:390px}.row{gap:6px}button,select,input{padding:7px 8px}form{padding:11px}form label{display:none}[role=tab]{flex:none;padding:11px 9px 8px;font-size:13px}.record{gap:7px}.record strong{font-size:12px}#catalog p{font-size:13px}.record small{font-size:11px}#entries{padding:0 12px 12px}}
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>Chemica</h1>
-    <a href="https://emirbay.github.io" target="_blank" rel="noopener" title="emirbay.github.io" aria-label="emirbay.github.io (opens in a new tab)"><svg fill="currentColor" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg></a>
-  </header>
-  <div id="sketch"></div>
-  <aside>
-    <div class="row">
-      <select id="example" aria-label="Load an example">
-        <option value="">Load an example</option>
-        <option value="CC(=O)Oc1ccccc1C(=O)O">Aspirin</option>
-        <option value="C[C@H](O)C(=O)O">L-Lactic acid</option>
-        <option value="CC(=O)[O-].[Na+]">Sodium acetate</option>
-        <option value="CC(=O)O.OCC>[H+]>CC(=O)OCC.O">Esterification</option>
-      </select>
-      <select id="format" aria-label="Format"></select>
-    </div>
-    <div class="row"><button id="get">Get structure</button><button id="set">Set structure</button><button id="clear">Clear</button></div>
-    <textarea id="text" spellcheck="false" aria-label="Structure text"></textarea>
-    <p id="msg" role="status">Loading editor</p>
-  </aside>
+<header>
+<nav class="wrap">
+<div class="brand"><svg viewBox="0 0 38 40" aria-hidden="true"><path d="M20 3 35 11.5v17L20 37 5 28.5v-17Z" fill="none" stroke="#1854b7" stroke-width="3.4"/><path d="M25 15 19 11.5l-8 4.8v8l8 4.3 6-3.3" stroke="#1854b7" stroke-width="3.3" fill="none"/><circle cx="33.5" cy="11.5" r="4.5" fill="#008976" stroke="white" stroke-width="1.4"/></svg> Chemica<span class="tag" id="version"></span><h1>Structure editor</h1></div>
+<div class="row"><a class="icon" href="https://emirbay.github.io" target="_blank" rel="noopener" title="emirbay.github.io" aria-label="emirbay.github.io (opens in a new tab)"><svg fill="currentColor" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg></a></div>
+</nav></header>
+<main class="wrap grid">
+<section class="card">
+<div class="bar"><h2>Structure</h2><div class="row">
+<select id="examples" aria-label="Load an example" disabled><option value="">Load example…</option></select>
+<button type="button" id="clear" disabled>Clear</button></div></div>
+<div id="drawing"></div>
+<form id="load"><label for="input">SMILES</label><input type="text" spellcheck="false" id="input" aria-label="SMILES to import" placeholder="Enter a SMILES string" required><button class="primary" disabled id="apply">Load</button></form>
+<p id="report" role="status" class="ok">Starting the editor…</p>
+</section>
+<aside class="card" aria-label="Structure details">
+<div role="tablist" aria-label="Structure details">
+<button type="button" role="tab" id="tab-text" aria-controls="panel-text">Structure</button>
+<button type="button" role="tab" id="tab-check" aria-controls="panel-check">Check<b id="count"></b></button>
+<button type="button" role="tab" id="tab-properties" aria-controls="panel-properties">Properties</button>
+<button type="button" role="tab" id="tab-ionization" aria-controls="panel-ionization">Ionization &amp; pKa</button>
+</div>
+<div role="tabpanel" id="panel-text" aria-labelledby="tab-text" class="pad">
+<div class="row"><select id="format" aria-label="Format"></select><button type="button" id="get">Get structure</button><button type="button" id="set">Set structure</button></div>
+<textarea id="text" spellcheck="false" aria-label="Structure text"></textarea>
+<p class="note">The text follows the drawing until you edit it. Set structure loads what you typed or pasted.</p>
+</div>
+<div role="tabpanel" id="panel-check" aria-labelledby="tab-check" class="pad" hidden>
+<p class="note" id="verdict"></p><ul id="problems"></ul>
+</div>
+<div role="tabpanel" id="panel-properties" aria-labelledby="tab-properties" class="pad" hidden>
+<p class="note" id="noprops"></p><dl id="values"></dl>
+</div>
+<div role="tabpanel" id="panel-ionization" aria-labelledby="tab-ionization" hidden>
+<div id="analysis"></div>
+<div class="libraryrow"><button type="button" id="library" disabled><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4h4v16H3zm8 0h3v16h-3zm6 0 4 16"/></svg> pKa library</button></div>
+</div>
+</aside>
 </main>
+<footer class="wrap"><span>Same calls as Marvin JS</span><span>Calculated in this browser</span></footer>
+<dialog id="refs" aria-labelledby="heading">
+<div id="catalog"><div class="bar"><h2 id="heading">pKa library</h2><button id="close">Close</button></div>
+<p id="note"></p>
+<input type="search" id="search" placeholder="Search compounds or SMILES" aria-label="Search pKa references" autofocus></div>
+<div id="entries"></div>
+</dialog>
 <script>
-  // Same calls as with Marvin JS; ChemaxonMarvinJs.createEditor('sketch') works too.
-  const $ = (id) => document.getElementById(id);
-  const say = (text, bad) => { $('msg').textContent = text; $('msg').className = bad ? 'bad' : ''; };
-  Chemica.createEditor('sketch').then(async (editor) => {
-    const run = (fn, done) => async () => {
-      try { await fn(); say(done); } catch (e) { say(e.message, true); }
-    };
-    const { exportFormats } = await editor.getSupportedFormats();
-    $('format').replaceChildren(...exportFormats.filter((f) => !/png|jpeg/.test(f)).map((f) => new Option(f, f, f === 'smiles', f === 'smiles')));
-    $('get').onclick = run(async () => { $('text').value = await editor.exportStructure($('format').value); }, 'Exported');
-    $('set').onclick = run(() => editor.importStructure(null, $('text').value), 'Loaded');
-    $('clear').onclick = run(() => editor.clear(), 'Cleared');
-    $('example').onchange = run(() => editor.importStructure('smiles', $('example').value), 'Loaded');
-    editor.on('molchange', () => say('Drawing changed'));
-    await editor.importStructure('smiles', 'CC(=O)Oc1ccccc1C(=O)O');
-    say('Ready');
-  }).catch((e) => say(e.message, true));
+// Same calls as with Marvin JS; ChemaxonMarvinJs.createEditor('drawing') works too.
+const id = (s) => document.getElementById(s);
+const TABS = ['text', 'check', 'properties', 'ionization'];
+const LABELS = [['formula', 'Molecular formula'], ['molecularWeight', 'Molecular weight', ' g/mol'], ['exactMass', 'Exact mass', ' Da'], ['charge', 'Net charge'],
+  ['hBondDonors', 'H-bond donors'], ['hBondAcceptors', 'H-bond acceptors'], ['rotatableBonds', 'Rotatable bonds'], ['logP', 'logP'], ['tpsa', 'TPSA', ' Å²'],
+  ['molarRefractivity', 'Molar refractivity'], ['heavyAtoms', 'Heavy atoms'], ['rings', 'Rings'], ['aromaticRings', 'Aromatic rings'], ['fractionCsp3', 'Fraction sp³ carbon']];
+const EXAMPLES = [['Aspirin', 'CC(=O)Oc1ccccc1C(=O)O'], ['L-Lactic acid', 'C[C@H](O)C(=O)O'], ['Sodium acetate', 'CC(=O)[O-].[Na+]'], ['Esterification', 'CC(=O)O.OCC>[H+]>CC(=O)OCC.O'],
+  ['Pyridine', 'c1ccncc1'], ['Glycine', 'NCC(=O)O'], ['Histidine', 'N[C@@H](Cc1cnc[nH]1)C(=O)O'], ['Ibuprofen', 'CC(C)Cc1ccc(CC(C)C(=O)O)cc1'], ['Carbon with five bonds (error)', '\n  Chemica\n\n  6  5  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0\n    1.4330    0.4433    0.0000 C   0  0\n    0.0212    1.4998    0.0000 C   0  0\n   -1.4199    0.4837    0.0000 C   0  0\n   -0.8988   -1.2009    0.0000 C   0  0\n    0.8644   -1.2259    0.0000 C   0  0\n  1  2  1  0\n  1  3  1  0\n  1  4  1  0\n  1  5  1  0\n  1  6  1  0\nM  END\n', 'mol']];
+function message(text = '', ok = true) {
+  id('report').textContent = text;
+  id('report').className = ok ? 'ok' : '';
+}
+const make = (tag, text, className) => {
+  const el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+};
+async function start() {
+  id('version').textContent = Chemica.version ? 'v' + Chemica.version : '';
+  const editor = await Chemica.createEditor('drawing');
+  // Recenter when a narrow window switches between a single and a two-column layout.
+  let width = 0, delay;
+  new ResizeObserver(([e]) => {
+    if (e.contentRect.width === width) return;
+    width = e.contentRect.width;
+    clearTimeout(delay);
+    delay = setTimeout(() => {
+      const canvas = editor.iframe.contentWindow.ketcher?.editor;
+      if (canvas?.struct().atoms.size) {
+        canvas.zoomAccordingContent(canvas.struct());
+        canvas.centerStruct();
+      }
+    }, 100);
+  }).observe(id('drawing'));
+  EXAMPLES.forEach(([name], i) => id('examples').add(new Option(name, i)));
+  const { exportFormats } = await editor.getSupportedFormats();
+  id('format').replaceChildren(...exportFormats.filter((f) => !/png|jpeg/.test(f)).map((f) => new Option(f, f, f === 'mol', f === 'mol')));
+  const panel = Chemica.mountIonization(id('analysis'), editor, { pH: 4.0 });
+
+  let active = 'text', typed = false, turn = 0;
+  const fresh = (mine) => mine === turn;
+  const views = {
+    async text(mine) {
+      if (typed) return;
+      const text = await editor.exportStructure(id('format').value).catch((e) => (fresh(mine) && message(e.message, false), null));
+      if (fresh(mine) && !typed && text != null) id('text').value = text;
+    },
+    async check(mine) {
+      const result = await editor.validateStructure().catch((e) => ({ failed: e.message }));
+      if (!fresh(mine)) return;
+      const rows = result.failed ? [] : [...result.errors.map((p) => [p, true]), ...result.warnings.map((p) => [p, false])];
+      const errors = result.failed ? 0 : result.errors.length;
+      id('count').textContent = rows.length || '';
+      id('count').className = errors ? 'bad' : '';
+      id('verdict').className = result.failed ? 'note bad' : 'note';
+      id('verdict').textContent = result.failed || (rows.length ? `${errors} error${errors === 1 ? '' : 's'}, ${rows.length - errors} warning${rows.length - errors === 1 ? '' : 's'}. Choose one to select it in the drawing.` : 'No problems found.');
+      id('problems').replaceChildren(...rows.map(([p, bad]) => {
+        const li = make('li', null, bad ? 'bad' : '');
+        const button = make('button');
+        button.type = 'button';
+        button.append(make('i', bad ? 'ERROR' : 'WARN'), make('span', p.message));
+        button.onclick = () => editor.setSelection({ atoms: p.atoms || [], bonds: p.bonds || [] }).catch(() => {});
+        li.append(button);
+        return li;
+      }));
+    },
+    async properties(mine) {
+      const p = await editor.getProperties().catch((e) => ({ failed: e.message }));
+      if (!fresh(mine)) return;
+      id('noprops').className = p?.failed ? 'note bad' : 'note';
+      id('noprops').textContent = p?.failed || (p ? '' : 'Draw a structure to see its properties.');
+      id('noprops').hidden = Boolean(p && !p.failed);
+      id('values').replaceChildren(...(p && !p.failed ? LABELS.map(([key, label, unit]) => {
+        const row = make('div');
+        row.append(make('dt', label), make('dd', `${p[key]}${unit || ''}`));
+        return row;
+      }) : []));
+    },
+    ionization() { panel.refresh(); },
+  };
+  async function update() {
+    const mine = ++turn;
+    try {
+      const smiles = await editor.exportStructure('smiles');
+      if (fresh(mine) && document.activeElement !== id('input')) id('input').value = smiles;
+    } catch { if (fresh(mine)) id('input').value = ''; }
+    if (!fresh(mine)) return;
+    await views[active](mine);
+    if (active !== 'check' && fresh(mine)) await views.check(mine); // for the number on the tab
+  }
+  function show(name, focus) {
+    active = TABS.includes(name) ? name : 'text';
+    for (const t of TABS) {
+      id('tab-' + t).setAttribute('aria-selected', t === active);
+      id('tab-' + t).tabIndex = t === active ? 0 : -1;
+      id('panel-' + t).hidden = t !== active;
+    }
+    if (focus) id('tab-' + active).focus();
+    history.replaceState(null, '', active === 'text' ? location.pathname + location.search : '#' + active);
+    update();
+  }
+  for (const t of TABS) id('tab-' + t).onclick = () => show(t);
+  document.querySelector('[role=tablist]').onkeydown = (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (step) show(TABS[(TABS.indexOf(active) + step + TABS.length) % TABS.length], true);
+  };
+  window.onhashchange = () => show(location.hash.slice(1));
+
+  let wait;
+  await editor.on('molchange', () => { typed = false; clearTimeout(wait); wait = setTimeout(update, 150); });
+  async function load(text, format = 'smiles') {
+    try {
+      message();
+      await editor.importStructure(format, text);
+      id('input').blur();
+      typed = false;
+      await update();
+    } catch (err) { message(err.message, false); }
+  }
+  id('examples').onchange = async (e) => { const [, text, format] = EXAMPLES[e.target.value] || []; e.target.value = ''; if (text) await load(text, format); };
+  id('clear').onclick = async () => { await editor.clear(); id('input').value = ''; typed = false; message(); update(); };
+  id('load').onsubmit = (e) => { e.preventDefault(); const s = id('input').value.trim(); if (s) load(s); };
+  id('text').oninput = () => { typed = true; };
+  id('format').onchange = () => { typed = false; update(); };
+  id('get').onclick = () => { typed = false; update(); };
+  id('set').onclick = () => load(id('text').value, null);
+
+  const references = await editor.getPkaReferences();
+  id('note').textContent = references.length + ' compounds · Aqueous pKa values in proton-loss order. Load replaces the drawing.';
+  const entries = references.sort((a, b) => a.name.localeCompare(b.name));
+  function search() {
+    const q = id('search').value.trim().toLowerCase();
+    const rows = entries.filter((e) => [e.name, e.smiles].some((s) => s.toLowerCase().includes(q)));
+    const items = id('entries');
+    items.replaceChildren();
+    if (!rows.length) items.textContent = 'No reference found.';
+    for (const r of rows) {
+      const el = make('div', null, 'record');
+      const group = make('div', r.name);
+      const link = make('a', 'Source ↗');
+      link.href = r.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.title = r.citation;
+      group.append(make('small', r.smiles), link);
+      const btn = make('button', 'Load');
+      btn.onclick = () => { id('refs').close(); load(r.smiles); };
+      el.append(group, make('strong', 'pKa  ' + r.pKa.join(' / ')), btn);
+      items.append(el);
+    }
+  }
+  id('search').oninput = search;
+  id('library').onclick = () => { id('search').value = ''; search(); id('refs').showModal(); id('refs').scrollTop = 0; id('search').focus(); };
+  id('close').onclick = () => id('refs').close();
+  for (const name of ['library', 'examples', 'apply', 'clear']) id(name).disabled = false;
+  show(location.hash.slice(1));
+  await load('CC(=O)Oc1ccccc1C(=O)O');
+}
+start().catch((e) => message(e.message, false));
 </script>
 </body>
 </html>

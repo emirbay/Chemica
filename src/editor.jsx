@@ -6,6 +6,8 @@ import { Sketch, makeImageExporter } from './sketch.js';
 import { createBars } from './bars.js';
 import { installGate } from './gate.js';
 import { startBridge } from './bridge.js';
+import { fixKeyboardLayout, onHelpKey } from './keyboard.js';
+import { hiddenButtons } from './layouts.js';
 
 const provider = new ChemicaServiceProvider();
 let resolveReady;
@@ -19,6 +21,21 @@ startBridge(ready);
 
 const bars = createBars(document.getElementById('chemica-root'));
 installGate(provider, (text) => bars.notice(text));
+
+/** The engine reads this object whenever it draws its toolbars; Sketch changes it. */
+const buttons = {};
+/** <iframe data-toolbars="simple" data-hidden-buttons="open, save">, as with Marvin JS. Readable on the same site only. */
+function frameSettings() {
+  try {
+    const { toolbars, hiddenButtons: hide } = window.frameElement?.dataset || {};
+    return { ...(toolbars && { toolbars }), ...(hide && { hiddenButtons: hide }) };
+  } catch {
+    return {};
+  }
+}
+const initial = frameSettings();
+for (const id of hiddenButtons(initial.toolbars || 'standard', initial.hiddenButtons)) buttons[id] = { hidden: true };
+fixKeyboardLayout(); // first, so that every other listener sees the corrected key
 
 const ImageExporter = makeImageExporter(provider, ready);
 const SketchStatics = {
@@ -66,7 +83,8 @@ async function start(ketcher) {
   try {
     await ketcher.structService.info(); // waits until the WebAssembly engine is up
     watchSize(ketcher);
-    const sketch = new Sketch(ketcher, provider, bars);
+    const sketch = new Sketch(ketcher, provider, bars, buttons);
+    if (Object.keys(initial).length) sketch.setDisplaySettings(initial);
     window.marvin.sketcherInstance = sketch;
     // Structures pasted or dropped by the user, not ones loaded through the API.
     window.addEventListener('paste', (e) => {
@@ -91,16 +109,26 @@ async function start(ketcher) {
       e.stopPropagation();
       sketch.showProperties(!sketch.propertiesShown());
     }, true);
+    // Ketcher's own Help opens a page on GitHub about Ketcher.
+    window.addEventListener('click', (e) => {
+      if (!e.target.closest?.('[data-testid="help-button"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sketch.showShortcuts();
+    }, true);
+    onHelpKey(() => { if (!buttons.help?.hidden) sketch.showShortcuts(); });
     window.addEventListener('keydown', (e) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyC') {
         e.preventDefault();
         e.stopPropagation();
+        if (buttons.analyse?.hidden) return;
         sketch.showProperties(!sketch.propertiesShown());
         return;
       }
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'KeyS') return;
       e.preventDefault();
       e.stopPropagation();
+      if (buttons.check?.hidden) return;
       sketch.showCheck().catch((err) => bars.notice(err.message, true));
     }, true);
     document.documentElement.dataset.ready = 'true';
@@ -116,6 +144,7 @@ createRoot(document.getElementById('chemica-editor')).render(
     staticResourcesUrl="./"
     structServiceProvider={provider}
     disableMacromoleculesEditor
+    buttons={buttons}
     errorHandler={(message) => {
       console.error(`[Chemica] ${message}`);
       bars.notice(String(message).replace(/^Convert error!\s*/, ''), true);

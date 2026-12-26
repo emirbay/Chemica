@@ -17,7 +17,8 @@ await build({
   legalComments: 'linked', logLevel: 'error',
 });
 
-const client = { bundle: true, minify: true, target: 'es2020', logLevel: 'error', entryPoints: ['src/chemica.js'] };
+const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+const client = { define: { CHEMICA_VERSION: JSON.stringify(version) }, bundle: true, minify: true, target: 'es2020', logLevel: 'error', entryPoints: ['src/chemica.js'] };
 await build({ ...client, format: 'iife', outfile: `${out}/chemica.js` });
 await build({ ...client, format: 'esm', outfile: `${out}/chemica.mjs` });
 

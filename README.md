@@ -5,6 +5,12 @@ Chemica is a browser-based chemical structure editor designed for seamless integ
 Built on Ketcher and Indigo WebAssembly, Chemica performs chemistry operations directly in the browser without requiring external chemistry services. It provides a JavaScript API compatible with common Marvin JS workflows and dedicated Oracle APEX plug-ins.
 The drawing engine is [Ketcher](https://github.com/epam/ketcher) with Indigo (Apache 2.0). 
 
+## Ionization and pKa
+
+Use **Calculated Values** → **Ionization & pKa** in the editor or open [the Ionization & pKa tab of the demo](demo/index.html#ionization) on your local server. The panel detects acidic and basic groups, distinguishes 44 reference compounds from estimates and previews protonation, charge distribution and predicted logD across pH 0–14. All calculations run in the browser.
+
+See the [integration guide and model limitations](IONIZATION.md) for the JavaScript API, reference sources and tests.
+
 ## Try it
 
 **[Live demo](https://chemica-modeler.netlify.app)**
@@ -78,11 +84,45 @@ Plug-ins for a structure editor item and for pictures in reports are in [`apex_p
 | `new marvin.ImageExporter(...).render()` | Works for PNG, JPEG and SVG. Damaged files are refused, as in the editor |
 | `ImageExporter.molToDataUrl()` / `mrvToDataUrl()` | **Not supported** (synchronous). Use `render()` |
 | `new marvin.Sketch('id')` directly in a page | **Not supported**. Use `createEditor` |
-| `setDisplaySettings` | Works: `carbonLabelVisible`, `cpkColoring`, `implicitHydrogen`, `valenceErrorVisible`, `atomIndicesVisible` (numbering differs from Marvin), `chiralFlagVisible`, `backgroundColor`, `toolbars: 'reporting'` (view only). Other settings are accepted but do nothing, with a console warning |
+| `setDisplaySettings` | Works: `carbonLabelVisible`, `cpkColoring`, `implicitHydrogen`, `valenceErrorVisible`, `atomIndicesVisible` (numbering differs from Marvin), `chiralFlagVisible`, `backgroundColor`, `toolbars` (see [Toolbars](#toolbars)). Chemica adds `hiddenButtons` and `viewOnly`. Other settings are accepted but do nothing, with a console warning |
 | `setServices`, `license`, request interceptors | Accepted, nothing to do |
 | `exportStructure` options `extra`, `hasUID` | Ignored, with a console warning |
 
 Formats. Import: MOL and RXN (V2000, V3000), MRV, SMILES, CXSMILES, SMARTS, InChI, CML, CDXML, CDX, SDF, RDF, KET. Export: the same plus InChIKey, PNG, JPEG, SVG. Compound names are not supported.
+
+`Chemica.version` is the version of the library, for example `"0.8.0"`.
+
+### Toolbars
+
+```js
+const editor = await Chemica.createEditor('sketch', '/chemica/', { toolbars: 'simple', hiddenButtons: ['file', 'settings'] });
+await editor.setDisplaySettings({ toolbars: 'reaction' }); // can be changed at any time
+```
+
+Also as `<chemica-editor toolbars="simple" hidden-buttons="file, settings">`, and as `<iframe src="/chemica/editor.html" data-toolbars="simple">` (same site only).
+
+| `toolbars` | Shows |
+| --- | --- |
+| `standard` | Everything |
+| `simple` | One structure: no reactions, R-groups, S-groups, query atoms, text or shapes. Not a Marvin JS name |
+| `education` | As `simple`, with reactions, CIP labels and the 3D viewer |
+| `reaction` | As `education`, with atom mapping |
+| `markush` | R-groups, S-groups and query atoms, no reactions, text or shapes |
+| `search` | Everything for queries, no text or shapes |
+| `basicSearch` | As `simple`, with query atoms and bonds |
+| `reporting` | Reactions, S-groups, text and shapes, no mapping, R-groups or query atoms |
+
+The other names are those of Marvin JS. Its documentation does not say which buttons each layout has, so the contents are not the same button for button. `view3d` does not exist here; an unknown name shows everything, with a console warning.
+
+`hiddenButtons` hides more, as a list or as text with commas. Groups: `reactions`, `mapping`, `graphics`, `query`, `file`. Buttons with a menu: `bonds`, `rgroup`, `arrows`, `reaction-mapping-tools`, `shapes`, `copies`. Buttons: `clear`, `open`, `save`, `paste`, `cut`, `undo`, `redo`, `arom`, `dearom`, `layout`, `clean`, `cip`, `check`, `analyse`, `explicit-hydrogens`, `miew` (3D viewer), `settings`, `help`, `about`, `fullscreen`, `hand`, `erase`, `chain`, `enhanced-stereo`, `charge-plus`, `charge-minus`, `sgroup`, `reaction-plus`, `text`, `images`, `template-lib`, `functional-groups`, `period-table`, `any-atom`, `extended-table`, `create-monomer`. The atoms on the right and the rings at the bottom cannot be hidden one by one.
+
+Hiding a button also turns off its shortcut. It is there to keep the editor simple, not to forbid anything: files and pasted structures may contain all features, the right-click menu still offers query properties, and the letters `A` and `Q` still give query atoms. To refuse such drawings, use `validateStructure()`.
+
+`viewOnly: true` shows the drawing without letting the user change it. Before 0.7.0 `toolbars: 'reporting'` did that, which was wrong: in Marvin JS it is a layout to draw with.
+
+### Keyboard shortcuts
+
+Press `?` or the Help button for the list, or call `editor.showShortcuts()`. Letters, digits, `+` and `-` go by what is printed on the key, so undo is Ctrl+Z on a QWERTZ keyboard too. Combinations with Alt go by the position of the key.
 
 ### Check Structure
 

@@ -141,7 +141,7 @@ window.chemicaApex = window.chemicaApex || (function () {
     return out;
   }
 
-  /** options: { base, format, smilesItem, items, check }; check is "report" or "block", anything else means no check */
+  /** options: { base, format, smilesItem, items, check, toolbars, hiddenButtons }; check is "report" or "block", anything else means no check */
   function initItem(name, options) {
     const field = document.getElementById(name);
     const host = document.getElementById(name + '_EDITOR');
@@ -302,7 +302,9 @@ window.chemicaApex = window.chemicaApex || (function () {
     });
 
     const ready = loadLibrary(baseUrl(options.base))
-      .then((lib) => lib.createEditor(host))
+      .then((lib) => lib.createEditor(host, undefined, {
+        toolbars: options.toolbars || 'standard', ...(options.hiddenButtons && { hiddenButtons: options.hiddenButtons }),
+      }))
       .then(async (created) => {
         editor = created;
         const first = load(setEarly);

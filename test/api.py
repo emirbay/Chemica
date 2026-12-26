@@ -285,6 +285,61 @@ with sync_playwright() as p:
     check('dative and hydrogen bonds are not counted as bonds to the atom', not bad and all('UNUSUAL_VALENCE' not in x[1] for x in r[:1]), (bad, r))
     r2 = J("async t=>{await s.importStructure('mol',t);const v=await s.validateStructure();return [v.errors.map(e=>e.code),v.warnings.filter(w=>w.code==='UNUSUAL_VALENCE').map(w=>w.message)]}", bonds(['Co'] + ['N'] * 6, [(0, 0)] + ring, [(1, i + 2, 9, 0) for i in range(6)] + [(2, 3, 1, 0)]))
     check('a metal with an odd number of bonds is a warning, not an error', not r2[0] and (not r2[1] or 'dative' in r2[1][0]), r2)
+    # --- toolbars, shortcuts and keyboards
+    BTN = "()=>[...w.document.querySelectorAll('[data-testid$=-toolbar] button')].filter(e=>e.offsetParent).map(e=>e.dataset.testid)"
+    full = J(BTN); seen = {}
+    for lay in ('simple', 'education', 'reaction', 'markush', 'search', 'basicSearch', 'reporting', 'standard'):
+        J("l=>s.setDisplaySettings({toolbars:l})", lay); pg.wait_for_timeout(300); seen[lay] = set(J(BTN))
+    check('toolbars: every layout hides what it should', seen['standard'] == set(full) and not seen['simple'] & {'reaction-plus', 'reaction-map', 'rgroup-label', 'sgroup', 'any-atom', 'text'}
+          and {'bonds', 'erase', 'C-button', 'open-file-button', 'template-0'} <= seen['simple'] and 'reaction-plus' in seen['education'] and 'reaction-map' in seen['reaction'] - seen['education']
+          and 'rgroup-label' in seen['markush'] - seen['basicSearch'] and 'any-atom' in seen['basicSearch'] and 'text' in seen['reporting'], {k: sorted(set(full) - v) for k, v in seen.items()})
+    r = J("""async()=>{const z=ms=>new Promise(r=>setTimeout(r,ms)),B=%s,o={};const warned=[];const old=w.console.warn;w.console.warn=(...a)=>warned.push(a.join(' '));
+      await s.importStructure('smiles','CCO');await z(300);const before={...ev};s.setDisplaySettings({hiddenButtons:'file, sgroup;nonsense'});await z(300);o.list=B();o.quiet=ev.molchange===before.molchange&&ev.selectionchange===before.selectionchange;
+      s.setDisplaySettings({cpkColoring:true});await z(300);o.kept=B().length===o.list.length;o.get=s.getDisplaySettings();s.setDisplaySettings({toolbars:'nothing',hiddenButtons:[]});await z(300);o.all=B().length;o.warned=warned;w.console.warn=old;
+      s.setDisplaySettings({toolbars:'standard'});return o}""" % BTN)
+    check('toolbars: single buttons and groups can be hidden, without events, and stay hidden', not {'open-file-button', 'save-file-button', 'sgroup'} & set(r['list']) and len(r['list']) == len(full) - 3 and r['quiet'] and r['kept']
+          and r['get']['hiddenButtons'] == ['file', 'sgroup', 'nonsense'] and r['all'] == len(full) and any('"nonsense"' in x for x in r['warned']) and any('"nothing"' in x for x in r['warned']), r)
+    fb = pg.locator('#sketch').bounding_box(); fr = pg.frame_locator('#sketch'); TOOL = "()=>JSON.stringify(w.currentState.actionState.activeTool)"
+    pg.wait_for_timeout(300); fr.get_by_test_id('sgroup').click(); had = J(TOOL); J("()=>s.setDisplaySettings({toolbars:'simple'})"); pg.wait_for_timeout(500); left = J(TOOL)
+    pg.mouse.click(fb['x'] + 300, fb['y'] + 500); pg.keyboard.press('ControlOrMeta+g'); pg.wait_for_timeout(150); still = J(TOOL); J("()=>s.setDisplaySettings({toolbars:'standard'})"); pg.wait_for_timeout(300)
+    pg.keyboard.press('ControlOrMeta+g'); pg.wait_for_timeout(150); again = J(TOOL); pg.keyboard.press('Escape')
+    check('toolbars: a hidden tool is put away and its shortcut is off', 'sgroup' in had and '"select"' in left and '"select"' in still and 'sgroup' in again, (had, left, still, again))
+    J("async()=>{await s.importStructure('smiles','CCO');s.setDisplaySettings({toolbars:'reporting'})}"); pg.wait_for_timeout(300); fr.get_by_test_id('template-0').click(); pg.mouse.click(fb['x'] + 250, fb['y'] + 480); pg.wait_for_timeout(300)
+    drawn = J("()=>w.ketcher.editor.struct().atoms.size"); J("()=>s.setDisplaySettings({toolbars:'standard',viewOnly:true})"); pg.wait_for_timeout(300); view = J("()=>w.ketcher.editor.options().viewOnlyMode"); J("()=>s.setDisplaySettings({viewOnly:false})")
+    check('toolbars: "reporting" can be drawn in, "viewOnly" cannot', drawn == 9 and view is True and J("()=>w.ketcher.editor.options().viewOnlyMode") is False, (drawn, view))
+    KEY = """async l=>{const o=[],t=w.document.querySelector('[data-cliparea]');for(const [key,code,m] of l){await s.importStructure('smiles','CCO');await s.importStructure('smiles','CCN');
+      t.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));t.dispatchEvent(new w.KeyboardEvent('keydown',{key,code,bubbles:true,cancelable:true,...m}));await new Promise(r=>setTimeout(r,250));
+      o.push([await s.exportStructure('smiles'),JSON.stringify(w.currentState.actionState.activeTool)]);await new Promise(r=>setTimeout(r,1300))}return o}"""
+    r = J(KEY, [['z', 'KeyZ', {'metaKey' if sys.platform == 'darwin' else 'ctrlKey': True}], ['z', 'KeyY', {'metaKey' if sys.platform == 'darwin' else 'ctrlKey': True}], ['-', 'Slash', {}], ['-', 'Minus', {}], ["'", 'Minus', {}], ['+', 'BracketRight', {}], ['1', 'Digit1', {'shiftKey': True}], ['a', 'KeyQ', {}]])
+    check('keyboard: undo, charges, digits and letters go by what is printed on the key', r[0][0] == 'CCO' and r[1][0] == 'CCO' and '"charge","opts":-1' in r[2][1] and '"charge","opts":-1' in r[3][1] and 'select' in r[4][1] and '"charge","opts":1' in r[5][1] and '"bond"' in r[6][1] and '"A"' in r[7][1], r)
+    pages = len(ctx.pages); pg.mouse.click(fb['x'] + 300, fb['y'] + 500); pg.keyboard.press('?'); pg.wait_for_timeout(200); text = fr.locator('.chemica-keys').inner_text(); pg.keyboard.press('c'); pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+    gone = fr.locator('.chemica-keys').count() == 0; J("()=>s.setDisplaySettings({toolbars:'simple'})"); pg.wait_for_timeout(300); fr.locator('[data-testid=help-button]:visible').click(); pg.wait_for_timeout(200)
+    small = fr.locator('.chemica-keys').inner_text(); fr.locator('.chemica-keys button').click(); pg.wait_for_timeout(100); J("()=>s.setDisplaySettings({toolbars:'standard'})"); pg.wait_for_timeout(300)
+    check('shortcut list: opens with ? and Help, without hidden tools, and opens no other page', 'R-group tools' in text and gone and 'R-group' not in small and 'Undo' in small and len(ctx.pages) == pages and fr.locator('.chemica-keys').count() == 0, (gone, small[:200]))
+    # the list against the source of the engine
+    import re
+    src = open(root + '/node_modules/ketcher-react/dist/index.js').read().split('\n'); engine = {}
+    for i, l in enumerate(src):
+        m = re.match(r"\s*shortcut: (\[?['\"].*),$", l)
+        if not m or i < 1300: continue
+        k = next((x for x in (re.match(r"\s*(?:'([\w-]+)'|\[?([\w$]+)\]?): \{$", src[j]) for j in range(i, i - 12, -1)) if x), None)
+        if k: engine[(k[1] or k[2]).replace('CREATE_MONOMER_TOOL_NAME', 'create-monomer')] = re.findall(r"'([^']+)'", m[1])
+    cuts = lambda name: dict((a or b, c) for a, b, c in re.findall(r"(?:'(.)'|(\w+)): '([^']+)'", re.search(r'const ' + name + r' = \{(.*?)\};', '\n'.join(src), re.S)[1]))
+    engine.update({f'atom-{k.lower()}': [v] for k, v in cuts('atomCuts').items()}); engine.update({f'bond-{k}': [v] for k, v in cuts('bondCuts').items()})
+    ours = {}
+    for keys, tid in re.findall(r"\['([^']+)', '[^']*', '([\w-]+)'", open(root + '/src/keyboard.js').read()): ours.setdefault(tid, []).append(keys.replace('\\u2212', 'Minus'))
+    norm = lambda k: k.lower().replace('mod++', 'mod+equal').replace('shift+/', '?'); low = lambda l: {norm(k) if k != '+' else 'equal' for k in l}
+    wrong = {k: (v, engine.get(k)) for k, v in ours.items() if not low(v) <= low(engine.get(k, []))}
+    unlisted = set(engine) - set(ours) - {'select-lasso', 'select-structure', 'select-fragment', 'rgroup-fragment', 'rgroup-attpoints', 'bond-up', 'bond-down', 'bond-updown', 'bond-crossed', 'select-descriptors', 'atom-a', 'atom-q', 'atom-r', 'atom-k', 'atom-m', 'atom-x', 'atom-*'}
+    check('shortcut list matches the engine', len(ours) > 45 and not wrong and not unlisted, (len(ours), wrong, unlisted))
+    r = J("""async()=>{const z=ms=>new Promise(r=>setTimeout(r,ms)),out=[];const mk=async f=>{const d=document.createElement('div');d.style.cssText='width:900px;height:600px';document.body.append(d);await f(d);await z(300);
+      const x=d.querySelector('iframe').contentDocument;out.push([...x.querySelectorAll('[data-testid$=-toolbar] button')].filter(e=>e.offsetParent).map(e=>e.dataset.testid));d.remove()};
+      await mk(d=>Chemica.createEditor(d,'/dist/',{toolbars:'simple',hiddenButtons:['open']}));
+      await mk(async d=>{d.innerHTML='<chemica-editor base="/dist/" toolbars="reaction" hidden-buttons="save"></chemica-editor>';await d.firstChild.ready});
+      await mk(async d=>{d.innerHTML='<iframe src="/dist/editor.html" data-toolbars="simple" width="900" height="600"></iframe>';await Chemica.getEditor(d.firstChild)});
+      await mk(async d=>{const e=await Chemica.createEditor(d,'/dist/');await e.setDisplaySettings({toolbars:'simple'});const p=document.createElement('p');document.body.append(p);d.append(p);p.append(d.querySelector('iframe'));await e.isEmpty()});return out}""")
+    check('toolbars: createEditor, <chemica-editor>, data-toolbars, and after moving the editor', 'sgroup' not in r[0] and 'open-file-button' not in r[0] and 'save-file-button' in r[0] and 'reaction-map' in r[1] and 'sgroup' not in r[1] and 'save-file-button' not in r[1]
+          and 'sgroup' not in r[2] and 'bonds' in r[2] and 'sgroup' not in r[3] and 'bonds' in r[3], r)
     # --- valences that only look impossible: metals, their neighbours, boron cages
     ring6 = [(1.5 * math.cos(i * math.pi / 3), 1.5 * math.sin(i * math.pi / 3)) for i in range(6)]
     hard = {'boron cluster': (bonds(['B'] * 7, [(0, 0)] + ring6, [(1, i + 2, 1, 0) for i in range(6)]), 'cluster'),
@@ -345,12 +400,12 @@ with sync_playwright() as p:
     smi = J("()=>s.exportStructure('smiles')"); check('mouse: draw benzene from toolbar', can(Chem.MolFromSmiles(smi)) == 'c1ccccc1', smi); check('mouse: molchange fires once', J("()=>ev.molchange") == 1, J("()=>ev"))
     # --- paste MRV into the editor window
     mrv = J("async()=>{await s.importStructure('smiles','Clc1ccccc1');const m=await s.exportStructure('mrv');s.clear();window.imp=[];s.addMolImportListener(t=>imp.push(t));return m}")
-    J("([t])=>navigator.clipboard.writeText(t)", [mrv]); fr.get_by_test_id('template-0').first.click(); pg.mouse.click(bx['x'] + 500, bx['y'] + 450); J("()=>s.clear()"); pg.keyboard.press('Control+v'); pg.wait_for_timeout(900); pg.mouse.click(bx['x'] + 450, bx['y'] + 300); pg.wait_for_timeout(300)
+    J("([t])=>navigator.clipboard.writeText(t)", [mrv]); fr.get_by_test_id('template-0').first.click(); pg.mouse.click(bx['x'] + 500, bx['y'] + 450); J("()=>s.clear()"); pg.keyboard.press('ControlOrMeta+v'); pg.wait_for_timeout(900); pg.mouse.click(bx['x'] + 450, bx['y'] + 300); pg.wait_for_timeout(300)
     smi = J("()=>s.exportStructure('smiles')"); check('keyboard: paste MRV', can(Chem.MolFromSmiles(smi)) == 'Clc1ccccc1', smi); check('mol import listener', J("()=>imp.length") >= 1)
     # --- pasteStructure, display, highlight, buttons, templates
     r = J("async()=>{await s.importStructure('smiles','CCO');await s.pasteStructure('smiles','c1ccccc1');return s.exportStructure('smiles')}"); check('pasteStructure adds', can(Chem.MolFromSmiles(r)) == 'CCO.c1ccccc1', r)
     r = J("async()=>{w.ketcher.editor.undo();return s.exportStructure('smiles')}"); check('pasteStructure is one undo step', can(Chem.MolFromSmiles(r)) == 'CCO', r)
-    pg.keyboard.press('Control+v'); pg.wait_for_timeout(600); r = J("async()=>{await s.importStructure('smiles','CCC');return s.exportStructure('smiles')}"); check('import while a paste is pending', r == 'CCC', r)
+    pg.keyboard.press('ControlOrMeta+v'); pg.wait_for_timeout(600); r = J("async()=>{await s.importStructure('smiles','CCC');return s.exportStructure('smiles')}"); check('import while a paste is pending', r == 'CCC', r)
     r = J("async()=>{try{await s.pasteStructure('smiles','C1CC((');return 'resolved'}catch(e){return [e.message,await s.exportStructure('smiles')]}}"); check('bad paste rejects, drawing kept', r != 'resolved' and r[1] == 'CCC', r)
     r = J("()=>{s.setDisplaySettings({carbonLabelVisible:true,cpkColoring:false,implicitHydrogen:'ALL',backgroundColor:'#eef'});const d=s.getDisplaySettings();s.setDisplaySettings({carbonLabelVisible:false,cpkColoring:true,implicitHydrogen:'TERMINAL_AND_HETERO',backgroundColor:'#ffffff'});return d}")
     check('display settings', r['carbonLabelVisible'] and not r['cpkColoring'] and r['implicitHydrogen'] == 'ALL', r)
@@ -371,7 +426,7 @@ with sync_playwright() as p:
                 fr.locator('[data-testid=open-file-button]:visible').first.click(); fr.locator('input[type=file]').first.wait_for(state='attached')
                 J("([n,t])=>{const d=new w.DataTransfer();d.items.add(new w.File([t],n));const c=w.document.querySelector('input[type=file]').parentElement;for(const k of ['dragenter','dragover','drop'])c.dispatchEvent(new w.DragEvent(k,{dataTransfer:d,bubbles:true,cancelable:true}))}", [name, text]); pg.wait_for_timeout(500); fr.get_by_role('button', name='Add to Canvas').click(); pg.wait_for_timeout(600)
             else:
-                J("t=>navigator.clipboard.writeText(t)", text); pg.keyboard.press('Control+v'); pg.wait_for_timeout(600)
+                J("t=>navigator.clipboard.writeText(t)", text); pg.keyboard.press('ControlOrMeta+v'); pg.wait_for_timeout(600)
             if how != 'open': pg.mouse.click(bx['x'] + 760, bx['y'] + 420); pg.wait_for_timeout(200)
             t = J("()=>s.exportStructure('smiles')"); got = can(Chem.MolFromSmiles(t)); err = J("()=>w.document.querySelector('.chemica-error')?.textContent||''")
             exp = ({want} if how == 'open' else {can(Chem.MolFromSmiles('CCO.CC(=O)Oc1ccccc1C(=O)O'))}) if ok else {'CCO'}

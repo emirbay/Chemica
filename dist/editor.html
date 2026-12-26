@@ -11,6 +11,7 @@
       grid-template: "n n n" auto "w c e" minmax(0, 1fr) "m m m" auto "s s s" auto / auto minmax(0, 1fr) auto; }
     #chemica-editor { grid-area: c; min-width: 0; min-height: 0; position: relative; }
     .Ketcher-root [data-testid="canvas"], .Ketcher-root .cliparea { background-color: var(--chemica-canvas, #fff); }
+    .Ketcher-root [data-testid$="-toolbar"] [class*="groupItem"]:not(:has(button)) { display: none; }
     .chemica-below { grid-area: m; min-width: 0; }
     .chemica-check { font: 13px/1.4 system-ui, sans-serif; color: #333; background: #fff; border-top: 1px solid #cad3dd; }
     .chemica-check-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 12px; }
@@ -28,6 +29,19 @@
     .chemica-properties dd { margin: 0; font-variant-numeric: tabular-nums; }
     .chemica-properties sub, .chemica-properties sup { font-size: 10px; }
     .chemica-properties-note { margin: 0; color: #5f6b7a; }
+    .chemica-keys { box-sizing: border-box; width: min(900px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; overflow: auto; font: 13px/1.4 system-ui, sans-serif; color: #333; background: #fff; border: 1px solid #cad3dd; border-radius: 8px; }
+    .chemica-keys::backdrop { background: rgb(20 30 45 / 35%); }
+    .chemica-keys-head { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; background: #fff; border-bottom: 1px solid #eef2f5; }
+    .chemica-keys h2 { margin: 0; font-size: 16px; }
+    .chemica-keys p { margin: 10px 16px 0; color: #5f6b7a; }
+    .chemica-keys-columns { columns: 260px; column-gap: 28px; padding: 4px 16px 16px; }
+    .chemica-keys section { margin: 0; }
+    .chemica-keys h3 { margin: 12px 0 4px; font-size: 13px; break-after: avoid; }
+    .chemica-keys dl { margin: 0; }
+    .chemica-keys dl div { display: grid; grid-template-columns: 104px 1fr; gap: 8px; padding: 2px 0; break-inside: avoid; }
+    .chemica-keys dt { display: flex; gap: 3px; align-items: flex-start; }
+    .chemica-keys dd { margin: 0; }
+    .chemica-keys kbd { min-width: 12px; padding: 0 5px; font: 12px/18px system-ui, sans-serif; text-align: center; background: #f4f6f8; border: 1px solid #cad3dd; border-radius: 4px; }
     .chemica-notice { padding: 6px 12px; font: 13px/1.4 system-ui, sans-serif; color: #5c3d00; background: #fff4d6; border-top: 1px solid #e0b84c; }
     .chemica-error { color: #7a1410; background: #fde8e6; border-color: #e0908a; }
     .chemica-bar { display: flex; gap: 4px; padding: 4px; background: #fff; }

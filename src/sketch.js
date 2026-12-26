@@ -4,9 +4,13 @@
  */
 import { KetSerializer, prepareStructToRender, Struct, Vec2 } from 'ketcher-core';
 import { checkStructure } from './check.js';
+import { ionization } from './ionization.js';
+import { references } from './pka-data.js';
 import { molecularProperties } from './properties.js';
 import { inspect, stereoLosses } from './gate.js';
 import { isMrv, toMrv, ConversionError } from './mrv.js';
+import { hiddenButtons, readNames } from './layouts.js';
+import { isMac, SHORTCUTS } from './keyboard.js';
 import { svgToRaster, prepareSvg } from './image.js';
 
 const EXPORTS = {
@@ -36,11 +40,14 @@ export const DEFAULT_DISPLAY = {
   circledsign: false,
   fogEffect3D: true,
   mdlExportDisabled: false,
+  toolbars: 'standard',
+  hiddenButtons: [],
+  viewOnly: false,
 };
 const HYDROGENS = { TERMINAL_AND_HETERO: 'Terminal and Hetero', ALL: 'all', OFF: 'off', HETERO: 'Hetero' };
 /** Accepted and remembered, but the drawing engine has no equivalent. */
 const NO_EFFECT = ['atomMapsVisible', 'lonePairsVisible', 'displayMode', 'circledsign', 'fogEffect3D', 'mdlExportDisabled',
-  'toolbars', 'defaultTool', 'copyasmrv', 'lonepaircalculationenabled', 'disableContextMenu', 'multiplesgroup'];
+  'defaultTool', 'copyasmrv', 'lonepaircalculationenabled', 'disableContextMenu', 'multiplesgroup'];
 
 const warnOnce = (() => {
   const seen = new Set();
@@ -77,6 +84,8 @@ export class Sketch {
   #k;
   #provider;
   #bars;
+  #buttons;
+  #refreshing = false; // the engine is told to draw its toolbars again
   #display = { ...DEFAULT_DISPLAY };
   #listeners = Object.fromEntries(EVENTS.map((e) => [e, new Set()]));
   #importListeners = new Set();
@@ -96,15 +105,16 @@ export class Sketch {
   /** Raised by clear(): work started before that must not reach the drawing. */
   #epoch = 0;
 
-  constructor(ketcher, provider, bars) {
+  constructor(ketcher, provider, bars, buttons = {}) {
     this.#k = ketcher;
     this.#provider = provider;
     this.#bars = bars;
+    this.#buttons = buttons;
     const { editor } = ketcher;
     // Marvin JS treats drawn wedges as absolute unless told otherwise.
     editor.options({ ignoreChiralFlag: true });
     ketcher.changeEvent.add(() => this.#changed());
-    editor.event.selectionChange.add(() => this.#emit('selectionchange'));
+    editor.event.selectionChange.add(() => this.#refreshing || this.#emit('selectionchange'));
     for (const name of ['undo', 'redo']) {
       const original = editor[name].bind(editor);
       editor[name] = () => {
@@ -428,7 +438,7 @@ export class Sketch {
       (p) => {
         if (turn !== this.#propertiesTurn || !this.#showingProperties) return;
         if (p === undefined) return;
-        this.#bars.properties(p ? LABELS.map(([key, label, unit]) => [label, `${p[key]}${unit || ''}`, key === 'formula']) : 'Draw a structure to see its properties.');
+        this.#bars.properties(p ? LABELS.map(([key, label, unit]) => [label, `${p[key]}${unit || ''}`, key === 'formula']) : 'Draw a structure to see its properties.', () => this.showIonization());
       },
       (e) => {
         if (turn !== this.#propertiesTurn || !this.#showingProperties) return;
@@ -443,6 +453,21 @@ export class Sketch {
       check: (text, types) => this.#provider.service.check({ struct: text, types }),
       calculate: (text, properties) => this.#provider.service.calculate({ struct: text, properties }),
     }));
+  }
+
+  /** Aqueous distribution model, including a non-destructive preview of protonation states. */
+  getIonization(options) {
+    return this.#queue(() => ionization(this.#k.editor.struct().clone(),
+      (text) => this.#provider.service.check({ struct: text, types: ['valence'] }), options,
+      (copy) => renderImage(this.#provider.service, new KetSerializer().serialize(copy), 'svg', { width: 280, height: 120 })));
+  }
+
+  getPkaReferences() {
+    return references.map((r) => ({ ...r, pKa: [...r.pKa] }));
+  }
+
+  showIonization(show = true) {
+    this.#bars.ionization(show ? this : null);
   }
 
   /** The Check Structure button. The list follows the drawing until it is closed. */
@@ -533,7 +558,7 @@ export class Sketch {
       if (NO_EFFECT.includes(key) && !(key in DEFAULT_DISPLAY && DEFAULT_DISPLAY[key] === value))
         warnOnce(`Display setting "${key}" is accepted but has no effect.`);
       if (key === 'implicitHydrogen' && !HYDROGENS[value]) throw new Error(`implicitHydrogen "${value}" is not valid`);
-      this.#display[key] = value;
+      this.#display[key] = key === 'hiddenButtons' ? readNames(value) : value;
       if (key === 'carbonLabelVisible') o.carbonExplicitly = !!value;
       else if (key === 'cpkColoring') o.atomColoring = !!value;
       else if (key === 'valenceErrorVisible') o.showValenceWarnings = !!value;
@@ -542,7 +567,8 @@ export class Sketch {
       else if (key === 'chiralFlagVisible') o.showStereoFlags = value === true || value === 'true';
       else if (key === 'backgroundColor') document.documentElement.style.setProperty('--chemica-canvas', value || '#ffffff');
     }
-    if (settings.toolbars === 'reporting') o.viewOnlyMode = true;
+    if (settings.viewOnly !== undefined) o.viewOnlyMode = settings.viewOnly === true || settings.viewOnly === 'true';
+    if (settings.toolbars !== undefined || settings.hiddenButtons !== undefined) this.#showButtons();
     if (!Object.keys(o).length) return;
     // The engine reports a redraw as a change, but the structure is the same.
     const quiet = this.#quiet;
@@ -552,6 +578,32 @@ export class Sketch {
     } finally {
       this.#quiet = quiet;
     }
+  }
+
+  /** Applies the settings "toolbars" and "hiddenButtons". */
+  #showButtons() {
+    const hide = hiddenButtons(this.#display.toolbars, this.#display.hiddenButtons, warnOnce);
+    for (const id of Object.keys(this.#buttons)) delete this.#buttons[id];
+    for (const id of hide) this.#buttons[id] = { hidden: true };
+    // The engine looks at the buttons again, 0.1 s later, when it is told of a new selection.
+    const { editor } = this.#k;
+    this.#refreshing = true;
+    try {
+      editor.event.selectionChange.dispatch(editor.selection());
+    } finally {
+      this.#refreshing = false;
+    }
+    // The tool in use may just have lost its button.
+    setTimeout(() => {
+      const tools = window.currentState?.actionState || {};
+      if (!Object.values(tools).some((t) => t?.selected && t.hidden)) return;
+      document.querySelector('.Ketcher-root')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    }, 150);
+  }
+
+  /** The list of keyboard shortcuts, without those of hidden buttons. */
+  showShortcuts() {
+    this.#bars.shortcuts(SHORTCUTS.map(([title, rows]) => [title, rows.filter(([, , id, notOnMac]) => !this.#buttons[id]?.hidden && !(isMac && notOnMac))]).filter(([, rows]) => rows.length));
   }
 
   /* ---- selection and highlight: 1-based atom indices, "1-2" for bonds ---- */

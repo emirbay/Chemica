@@ -25,6 +25,8 @@ Create a page item, set **Type** to *Chemica Structure Editor*, and use it like 
 | SMILES Item | Optional item that receives the SMILES whenever the structure changes, by drawing or by `setValue()`. It is not touched when the page loads |
 | Editor Height (px) | 500 by default |
 | Page Items to Fill | Optional. One line per page item, as `P1_INCHIKEY = inchikey`. The value is an export format (`smiles`, `cxsmiles`, `inchi`, `inchikey`, `mol`, `mol:V3`, `mrv`, `sdf`) or a property (`formula`, `molecularWeight`, `exactMass`, `charge`, `hBondDonors`, `hBondAcceptors`, `rotatableBonds`, `logP`, `tpsa`, `molarRefractivity`, `heavyAtoms`, `rings`, `aromaticRings`, `fractionCsp3`). Use it to keep indexed columns beside the structure, for duplicate checks and filtering. `examples.sql` has the table, the validation and the queries |
+| Toolbars | Which tools the editor offers: all of them (default), *Simple* for one structure, or one of the other layouts in the main README |
+| Buttons to Hide | Optional, in addition: names separated by commas, such as `file, settings` |
 | Check Structure | *Only with the button in the editor* (default), *Show problems, allow saving*, or *Show problems, do not save errors*. The last one keeps the old value and blocks the page until the errors are corrected. Warnings never block |
 
 - **Racemic (`&`) and either/or stereo:** MOL V2000 and SMILES cannot store it. With one of these as storage format, such a drawing is not saved: the user gets an error and the page cannot be submitted. MOL V3000 and MRV have no such limit. The SMILES item receives CXSMILES for these drawings, for example `C[C@H](O)CC |&1:1|`.
@@ -51,7 +53,7 @@ Where a column cannot use a template component, use this HTML expression, on a p
 
 Create the plug-in by hand under **Plug-ins > Create > From Scratch**:
 
-- **Editor:** type *Item*, PL/SQL code from `src/render.plsql`, render procedure `render`, file `src/chemica-apex.js`, file URL `#PLUGIN_FILES#chemica-apex.js`. Attributes: application 1 = Folder URL; component 1 = Storage Format (`mol:V3` as default, `mol`, `mrv`, `smiles`), 2 = SMILES Item, 3 = Editor Height.
+- **Editor:** type *Item*, PL/SQL code from `src/render.plsql`, render procedure `render`, file `src/chemica-apex.js`, file URL `#PLUGIN_FILES#chemica-apex.js`. Attributes: application 1 = Folder URL; component 1 = Storage Format (`mol:V3` as default, `mol`, `mrv`, `smiles`), 2 = SMILES Item, 3 = Editor Height, 4 = Check Structure (`none`, `report`, `block`), 5 = Page Items to Fill, 6 = Toolbars (`standard`, `simple`, ...), 7 = Buttons to Hide.
 - **Picture:** type *Template Component*, partial template from `src/image-template.html`, the same JavaScript file. Attributes: `STRUCTURE`, `WIDTH`, `HEIGHT`, `BASE_URL`.
 
 ## Change and rebuild

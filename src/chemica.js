@@ -8,6 +8,9 @@
  * The Marvin JS global names (ChemaxonMarvinJs, MarvinJSUtil) are provided as
  * aliases so existing pages keep working, unless the real ones are present.
  */
+import { mountIonization } from './ion-panel.js';
+export { mountIonization };
+
 /** Address of this file, however it was loaded. */
 function ownUrl() {
   if (typeof document === 'undefined') return null;
@@ -27,7 +30,7 @@ const HOW = 'Pass the address of the folder that holds the contents of "dist", f
 const TIMEOUT = 60000;
 
 const PROXIED = [
-  'importStructure', 'pasteStructure', 'exportStructure', 'getExportWarnings', 'validateStructure', 'getProperties', 'showProperties', 'propertiesShown', 'getSupportedFormats', 'isEmpty', 'clear',
+  'importStructure', 'pasteStructure', 'exportStructure', 'getExportWarnings', 'validateStructure', 'getIonization', 'getPkaReferences', 'showIonization', 'getProperties', 'showProperties', 'propertiesShown', 'showShortcuts', 'getSupportedFormats', 'isEmpty', 'clear',
   'getDisplaySettings', 'setDisplaySettings', 'getSelection', 'setSelection', 'setHighlight',
   'clean2d', 'aromatize', 'dearomatize', 'setServices', 'setAutoChirality', 'addTemplate',
 ];
@@ -170,6 +173,9 @@ export async function createEditor(parent, url, settings) {
   frame.title = 'Chemical structure editor';
   frame.style.cssText = 'width:100%;height:100%;border:0;display:block';
   frame.allow = 'clipboard-read; clipboard-write';
+  // Read by the editor while it starts, so that the full toolbars are not seen first. From another site it cannot, and applies them below.
+  if (settings?.toolbars) frame.dataset.toolbars = settings.toolbars;
+  if (settings?.hiddenButtons) frame.dataset.hiddenButtons = String(settings.hiddenButtons);
   const { call, up } = connect(frame, new URL(base).origin);
   let timer;
   const first = up();
@@ -244,7 +250,10 @@ if (typeof HTMLElement !== 'undefined' && !customElements.get('chemica-editor'))
       if (this.ready) return;
       if (getComputedStyle(this).display === 'inline') this.style.display = 'block';
       if (!this.style.height && this.clientHeight === 0) this.style.height = '500px';
-      this.ready = createEditor(this, this.getAttribute('base') || undefined).then(async (editor) => {
+      const settings = {};
+      if (this.hasAttribute('toolbars')) settings.toolbars = this.getAttribute('toolbars');
+      if (this.hasAttribute('hidden-buttons')) settings.hiddenButtons = this.getAttribute('hidden-buttons');
+      this.ready = createEditor(this, this.getAttribute('base') || undefined, settings).then(async (editor) => {
         await editor.on('molchange', () => this.dispatchEvent(new CustomEvent('molchange', { bubbles: true })));
         await editor.on('selectionchange', () => this.dispatchEvent(new CustomEvent('selectionchange', { bubbles: true })));
         this.dispatchEvent(new CustomEvent('ready', { detail: editor }));
@@ -263,7 +272,8 @@ if (typeof HTMLElement !== 'undefined' && !customElements.get('chemica-editor'))
   });
 }
 
-const api = { createEditor, getEditor, getPackage };
+/* global CHEMICA_VERSION */
+const api = { createEditor, getEditor, getPackage, mountIonization, version: CHEMICA_VERSION };
 if (typeof window !== 'undefined') {
   window.Chemica = api;
   window.ChemaxonMarvinJs ??= { createEditor };

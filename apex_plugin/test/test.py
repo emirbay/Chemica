@@ -23,11 +23,11 @@ def pic(s, w=200, h=140, base='#APP_FILES#dist/'):
     return tpl.replace('#STRUCTURE!ATTR#', escape(s, True)).replace('#WIDTH!ATTR#', str(w)).replace('#HEIGHT!ATTR#', str(h)).replace('#BASE_URL!ATTR#', base)
 with sync_playwright() as p:
     b = p.chromium.launch()
-    def page(value='', fmt='mol', extra='', base='/dist/', chk=None, items=None):
+    def page(value='', fmt='mol', extra='', base='/dist/', chk=None, items=None, tb=None, hide=None):
         pg = b.new_page(viewport={'width': 1000, 'height': 800}); pg.goto('http://127.0.0.1:8160/test/other.html')
         pg.set_content(f'<input id="P1_SMILES"><textarea id="P1_S" style="display:none">\n{escape(value)}</textarea><div id="P1_S_EDITOR" style="height:500px"></div><div id="rep">{extra}</div>')
         pg.evaluate(STUB); pg.add_script_tag(url='http://127.0.0.1:8160/apex_plugin/src/chemica-apex.js')
-        pg.evaluate("([f,b,c,i])=>chemicaApex.initItem('P1_S',{base:b,smilesItem:'P1_SMILES',format:f,check:c,items:i})", [fmt, base, chk, items]); return pg
+        pg.evaluate("([f,b,c,i,t,h])=>chemicaApex.initItem('P1_S',{base:b,smilesItem:'P1_SMILES',format:f,check:c,items:i,toolbars:t,hiddenButtons:h})", [fmt, base, chk, items, tb, hide]); return pg
     V = "()=>apex.item('P1_S').getValue()"
     pg = page(); pg.evaluate("()=>chemicaApex.editor('P1_S')"); pg.wait_for_timeout(300)
     check('empty item stays empty and unchanged', pg.evaluate(V) == '' and pg.evaluate('changes') == 0)
@@ -79,6 +79,11 @@ with sync_playwright() as p:
     pg.evaluate("()=>chemicaApex.editor('P1_S')"); pg.wait_for_timeout(900); before = pg.evaluate("()=>P1_INCHIKEY.value")
     pg.evaluate("async()=>(await chemicaApex.editor('P1_S')).importStructure('smiles','CCN')"); pg.wait_for_timeout(900)
     check('page items: kept on page load, rewritten once the drawing is edited', before == 'from the table' and pg.evaluate("()=>P1_INCHIKEY.value") == 'QUSNBJAOOMFDIB-UHFFFAOYSA-N', [before, pg.evaluate("()=>P1_INCHIKEY.value")]); pg.close()
+    # --- toolbars
+    TB = "()=>[...P1_S_EDITOR.querySelector('iframe').contentDocument.querySelectorAll('[data-testid$=-toolbar] button')].filter(e=>e.offsetParent).map(e=>e.dataset.testid)"
+    pg = page('CCO', tb='simple', hide='file, settings'); pg.evaluate("()=>chemicaApex.editor('P1_S')"); pg.wait_for_timeout(500); few = pg.evaluate(TB); pg.close()
+    pg = page('CCO'); pg.evaluate("()=>chemicaApex.editor('P1_S')"); pg.wait_for_timeout(500); every = pg.evaluate(TB); pg.close()
+    check('toolbars: the settings of the item reach the editor; an item from before has all tools', not {'sgroup', 'open-file-button', 'settings-button', 'reaction-plus'} & set(few) and 'bonds' in few and {'sgroup', 'open-file-button', 'reaction-plus'} <= set(every), (few, len(every)))
     pg = page(base='/nowhere/'); pg.wait_for_timeout(800); check('wrong folder shows a clear message', 'Chemica Folder URL' in pg.inner_text('#P1_S_EDITOR'), pg.inner_text('#P1_S_EDITOR')); pg.close()
     DAMAGED = '\n  x\n\n  3  1  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0\n    1.3000    0.7500    0.0000 C   0  0\n    2.6000    0.0000    0.0000 Cl  0  0\n  1  2  1  0\n  2  3  1  0\nM  END\n'  # chloroethane with a wrong bond count: not ethane and HCl
     pg = page(extra=pic('CCO') + pic(mol) + pic(DAMAGED) + pic('') + ''.join(f'<p style="height:200px">{pic("C" * i)}</p>' for i in range(1, 30)))

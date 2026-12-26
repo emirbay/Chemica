@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const dir = new URL('.', import.meta.url);
 const read = (f) => readFileSync(new URL(f, dir), 'utf8').replace(/\r\n/g, '\n');
-const VERSION = '0.6.3';
+const VERSION = '0.8.1';
 const q = (s) => `'${s.replace(/'/g, "''")}'`;
 const text = (s) => `wwv_flow_string.join(wwv_flow_t_varchar2(\n${s.trimEnd().split('\n').map(q).join(',\n')}))`;
 const id = (n) => `wwv_flow_imp.id(${n})`;
@@ -88,6 +88,7 @@ const prefix = (type, name) => `nvl(wwv_flow_application_install.get_static_plug
     id: id(P + n), plugin_id: id(P), attribute_scope: q(scope), attribute_sequence: seq, display_sequence: seq * 10, ...a, is_translatable: false,
   });
   const values = [['MOL V3000 (reactions: RXN)', 'mol:V3'], ['MOL V2000 (reactions: RXN)', 'mol'], ['MRV (Marvin)', 'mrv'], ['SMILES (layout is not kept)', 'smiles']];
+  const layouts = [['All tools', 'standard'], ['Simple: one structure', 'simple'], ['Education: structures and reactions', 'education'], ['Reactions with atom mapping', 'reaction'], ['Markush: R-groups and query atoms', 'markush'], ['Search: everything for queries', 'search'], ['Basic search: query atoms and bonds', 'basicSearch'], ['Reporting: with text and shapes', 'reporting']];
   const checks = [['Only with the button in the editor', 'none'], ['Show problems, allow saving', 'report'], ['Show problems, do not save errors', 'block']];
   const body = call('create_plugin', {
     id: id(P), plugin_type: q(type), name: q(name), display_name: q('Chemica Structure Editor'),
@@ -133,6 +134,17 @@ const prefix = (type, name) => `nvl(wwv_flow_application_install.get_static_plug
         + '(formula, molecularWeight, exactMass, charge, hBondDonors, hBondAcceptors, rotatableBonds, logP, tpsa, molarRefractivity, '
         + 'heavyAtoms, rings, aromaticRings, fractionCsp3). For example: P1_INCHIKEY = inchikey. The items are filled when the drawing '
         + 'is changed, not when a stored value is opened, so an unchanged row keeps the values it was loaded with.'),
+    })
+    + attribute(7, 6, 'COMPONENT', {
+      prompt: q('Toolbars'), attribute_type: q('SELECT LIST'), is_required: true, default_value: q('standard'), lov_type: q('STATIC'),
+      help_text: q('Which tools the editor offers. A hidden tool also loses its keyboard shortcut. Structures that are opened or pasted may still contain anything, so this does not replace a validation.'),
+    })
+    + layouts.map(([d, r], i) => call('create_plugin_attr_value', {
+      id: id(P + 30 + i), plugin_attribute_id: id(P + 7), display_sequence: (i + 1) * 10, display_value: q(d), return_value: q(r),
+    })).join('')
+    + attribute(8, 7, 'COMPONENT', {
+      prompt: q('Buttons to Hide'), attribute_type: q('TEXT'), is_required: false,
+      help_text: q('Optional, in addition to the choice under Toolbars. Names separated by commas, for example: file, settings, about. The names are listed in the Chemica README under Toolbars.'),
     });
   writeFileSync(new URL('item_type_plugin_chemica_structure_editor.sql', dir), script({ folder: 'item_type', name, body, files: file(P, P + 100, 'chemica-apex.js', js) }));
 }

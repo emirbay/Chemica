@@ -143,7 +143,7 @@ const patterns = () => {
 };
 
 /** Atoms with hydrogens counted and rings written with single and double bonds. */
-function molecule(struct) {
+export function molecule(struct) {
   const g = flatten(struct);
   const ket = { mol0: { type: 'molecule', atoms: g.atoms.map((a) => ({ label: a.label, charge: a.charge, ...(a.implicitHCount !== undefined && { implicitHCount: a.implicitHCount }) })), bonds: g.bonds } };
   const wasAromatic = new Set(g.bonds.filter((b) => b.type === 4).flatMap((b) => b.atoms));
@@ -167,7 +167,7 @@ function molecule(struct) {
     return { number: numberOf.get(a.label), charge: a.charge, radical: a.radical, implicit, hydrogens: implicit + drawnH, degree, connections: degree + implicit + drawnH, valence: sum(i) + implicit, aromatic: false };
   });
   const near = heavy.map((i) => g.near[i].filter(({ to }) => at.has(to)).map(({ to, bond }) => ({ to: at.get(to), order: g.bonds[bond].type, aromatic: false, ring: rings.has(bond) })));
-  return { atoms, near, g };
+  return { atoms, near, g, heavy };
 }
 
 /** The same with every hydrogen as an atom of its own, as the logP types need it. */
@@ -182,6 +182,22 @@ function withHydrogens(mol) {
     }
   });
   return { atoms, near };
+}
+
+/** Wildman–Crippen contributions for an aromaticity-assigned graph. */
+export function partitionProperties(mol) {
+  const p = patterns();
+  const full = withHydrogens(mol);
+  let logP = 0;
+  let refractivity = 0;
+  full.atoms.forEach((_, i) => {
+    const type = p.crippen.find(([match]) => match(full, i));
+    if (type) {
+      logP += type[1];
+      refractivity += type[2];
+    }
+  });
+  return { logP, refractivity };
 }
 
 /** Ertl's contributions, by neighbours, hydrogens, charge and kinds of bond. */
@@ -253,16 +269,7 @@ export async function molecularProperties(struct, engine) {
 
   const rings = markAromatic(mol);
   const p = patterns();
-  const full = withHydrogens(mol);
-  let logP = 0;
-  let refractivity = 0;
-  full.atoms.forEach((_, i) => {
-    const type = p.crippen.find(([match]) => match(full, i));
-    if (type) {
-      logP += type[1];
-      refractivity += type[2];
-    }
-  });
+  const { logP, refractivity } = partitionProperties(mol);
   const matches = (test) => mol.atoms.filter((_, i) => test(mol, i)).length;
   const rotatable = new Set();
   mol.near.forEach((list, a) => list.forEach((b) => {

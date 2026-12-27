@@ -1,0 +1,16 @@
+Contains information from nmrshiftdb2 (www.nmrshiftdb.org), made available
+under the nmrshiftdb2 Database License in LICENSE-nmrshiftdb2.txt.
+Database rights remain with the contributors of nmrshiftdb2.
+https://svn.code.sf.net/p/nmrshiftdb2/code/trunk/snapshots/nmrshiftdb2datalicense.txt
+
+13c.json.gz is a derivative database under the same license.
+The index was compiled by cheminfo and distributed for nmr-predictor.
+https://raw.githubusercontent.com/cheminfo-js/spectra/master/packages/nmr-predictor/data/nmrshiftdb2-13c.json
+Chemica's data/pack-nmr.mjs omits element-only lookups and stores
+[median ppm, observation count, standard deviation in ppm or null]
+for each HOSE code at levels 2 through 5, rounded to two decimals.
+The gzip-compressed JSON index is available directly beside this notice.
+
+The carbon lookup adapts nmr-predictor 1.2.0 by cheminfo, MIT license.
+See LICENSE-nmr-predictor.txt. The browser worker uses OpenChemLib,
+BSD 3-Clause license. Its notice is distributed with the built worker.

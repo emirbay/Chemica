@@ -11,6 +11,21 @@ Use **Calculated Values** → **Ionization & pKa** in the editor or open [the Io
 
 See the [integration guide and model limitations](IONIZATION.md) for the JavaScript API, reference sources and tests.
 
+## ¹³C NMR
+
+Open the [¹³C NMR tab](demo/index.html#nmr) beside Ionization & pKa. Choose **Acetone**, then select the methyl peak to see both equivalent carbons in the drawing. Drag across the spectrum to zoom, use **Full range** to reset it, or download the assignments as CSV. Each prediction shows its HOSE level and a qualitative confidence rating. The panel flags limited coverage of charged environments and explains when deuterium is treated as hydrogen.
+
+```js
+const result = await editor.predictNMR({ nucleus: '13C' });
+if (result) console.log(result.signals, result.unmatched);
+
+// Optional live panel for a host page with a <div id="spectrum"></div>
+const panel = Chemica.mountNMR(document.getElementById('spectrum'), editor);
+// Call panel.destroy() when the view closes.
+```
+
+The worker and its [nmrshiftdb2](https://nmrshiftdb.nmr.uni-koeln.de/portal) reference index load on demand from `dist/nmr/`. The dataset is distributed under the [nmrshiftdb2 Database License](data/nmr/LICENSE-nmrshiftdb2.txt). See [NMR.md](NMR.md) for the method, caveats, test command and deployment files.
+
 ## Try it
 
 **[Live demo](https://chemica-modeler.netlify.app)**

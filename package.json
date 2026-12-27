@@ -10,6 +10,9 @@
     "test": "python3 test/api.py",
     "build:apex": "node apex_plugin/build-plugin.mjs",
     "test:ionization": "python3 test/ionization.py",
+    "test:nmr": "node test/nmr-model.mjs && python3 test/nmr.py",
+    "test:nmr-benchmark": "python3 test/nmr-benchmark.py",
+    "test:nmr-holdout": "node test/nmr-holdout.mjs",
     "test:lock": "node test/lockfile.mjs"
   },
   "exports": {
@@ -28,6 +31,7 @@
     "ketcher-macromolecules": "3.21.0",
     "ketcher-react": "3.21.0",
     "ketcher-standalone": "3.21.0",
+    "openchemlib": "9.26.0",
     "process": "0.11.10",
     "react": "18.3.1",
     "react-dom": "18.3.1"

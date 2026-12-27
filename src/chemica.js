@@ -8,6 +8,7 @@
  * The Marvin JS global names (ChemaxonMarvinJs, MarvinJSUtil) are provided as
  * aliases so existing pages keep working, unless the real ones are present.
  */
+import { mountNMR as mountCarbonPanel } from './nmr-panel.js';
 import { mountIonization } from './ion-panel.js';
 export { mountIonization };
 
@@ -29,8 +30,12 @@ const BASE = own
 const HOW = 'Pass the address of the folder that holds the contents of "dist", for example createEditor(element, "/chemica/") or <chemica-editor base="/chemica/">.';
 const TIMEOUT = 60000;
 
+export function mountNMR(host, editor) {
+  return mountCarbonPanel(host, editor, BASE);
+}
+
 const PROXIED = [
-  'importStructure', 'pasteStructure', 'exportStructure', 'getExportWarnings', 'validateStructure', 'getIonization', 'getPkaReferences', 'showIonization', 'getProperties', 'showProperties', 'propertiesShown', 'showShortcuts', 'getSupportedFormats', 'isEmpty', 'clear',
+  'importStructure', 'pasteStructure', 'exportStructure', 'getExportWarnings', 'validateStructure', 'predictNMR', 'getIonization', 'getPkaReferences', 'showIonization', 'getProperties', 'showProperties', 'propertiesShown', 'showShortcuts', 'getSupportedFormats', 'isEmpty', 'clear',
   'getDisplaySettings', 'setDisplaySettings', 'getSelection', 'setSelection', 'setHighlight',
   'clean2d', 'aromatize', 'dearomatize', 'setServices', 'setAutoChirality', 'addTemplate',
 ];
@@ -273,7 +278,7 @@ if (typeof HTMLElement !== 'undefined' && !customElements.get('chemica-editor'))
 }
 
 /* global CHEMICA_VERSION */
-const api = { createEditor, getEditor, getPackage, mountIonization, version: CHEMICA_VERSION };
+const api = { createEditor, getEditor, getPackage, mountIonization, mountNMR, version: CHEMICA_VERSION };
 if (typeof window !== 'undefined') {
   window.Chemica = api;
   window.ChemaxonMarvinJs ??= { createEditor };

@@ -1,6 +1,6 @@
 /** Answers requests from chemica.js in the host page, which may be on another origin. */
 const METHODS = new Set([
-  'importStructure', 'pasteStructure', 'exportStructure', 'getExportWarnings', 'validateStructure', 'getIonization', 'getPkaReferences', 'showIonization', 'getProperties', 'showProperties', 'propertiesShown', 'showShortcuts', 'getSupportedFormats', 'isEmpty', 'clear',
+  'importStructure', 'pasteStructure', 'exportStructure', 'getExportWarnings', 'validateStructure', 'predictNMR', 'getIonization', 'getPkaReferences', 'showIonization', 'getProperties', 'showProperties', 'propertiesShown', 'showShortcuts', 'getSupportedFormats', 'isEmpty', 'clear',
   'getDisplaySettings', 'setDisplaySettings', 'getSelection', 'setSelection', 'setHighlight',
   'clean2d', 'aromatize', 'dearomatize', 'setServices', 'restoreSnapshot', 'setAutoChirality', 'addTemplate',
 ]);

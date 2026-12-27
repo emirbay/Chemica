@@ -17,6 +17,14 @@ await build({
   legalComments: 'linked', logLevel: 'error',
 });
 
+// Keep the optional predictor and its data out of the main drawing bundle.
+await cp('data/nmr', `${out}/nmr`, { recursive: true });
+await cp('node_modules/openchemlib/LICENSE', `${out}/nmr/LICENSE-openchemlib.txt`);
+await build({
+  entryPoints: ['src/nmr-worker.js'], outfile: `${out}/nmr/worker.js`,
+  bundle: true, format: 'esm', minify: true, target: 'es2022', legalComments: 'linked',
+});
+
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 const client = { define: { CHEMICA_VERSION: JSON.stringify(version) }, bundle: true, minify: true, target: 'es2020', logLevel: 'error', entryPoints: ['src/chemica.js'] };
 await build({ ...client, format: 'iife', outfile: `${out}/chemica.js` });

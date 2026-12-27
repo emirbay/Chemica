@@ -4,6 +4,7 @@
  */
 import { KetSerializer, prepareStructToRender, Struct, Vec2 } from 'ketcher-core';
 import { checkStructure } from './check.js';
+import { carbonInput, predictCarbon } from './nmr.js';
 import { ionization } from './ionization.js';
 import { references } from './pka-data.js';
 import { molecularProperties } from './properties.js';
@@ -453,6 +454,11 @@ export class Sketch {
       check: (text, types) => this.#provider.service.check({ struct: text, types }),
       calculate: (text, properties) => this.#provider.service.calculate({ struct: text, properties }),
     }));
+  }
+
+  /** Predicted ¹³C shifts in ppm, grouped by equivalent editor atoms. */
+  predictNMR(options) {
+    return this.#queue(() => carbonInput(this.#k.editor.struct(), this.#provider.service, options)).then(predictCarbon);
   }
 
   /** Aqueous distribution model, including a non-destructive preview of protonation states. */

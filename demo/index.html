@@ -41,6 +41,7 @@ form input{font:13px/1.4 ui-monospace,Menlo,monospace;min-width:130px;flex:1;pad
 #report{padding:0 16px 12px;color:var(--warn);font-size:13px}
 #report:empty{display:none}
 #report.ok{color:var(--low)}
+aside.card{container-type:inline-size}
 [role=tablist]{display:flex;border-bottom:1px solid var(--border);overflow-x:auto}
 [role=tab]{flex:1;border:0;border-radius:0;border-bottom:3px solid transparent;padding:13px 10px 10px;white-space:nowrap;color:var(--low);background:none}
 [role=tab][aria-selected=true]{color:var(--blue);border-bottom-color:var(--blue)}
@@ -75,6 +76,9 @@ dialog::backdrop{background:#142e4070;backdrop-filter:blur(2px)}
 @media(max-width:1070px){.grid{grid-template-columns:minmax(0,1fr) 385px;gap:12px}.bar{gap:8px}.row{gap:8px}}
 @media(max-width:920px){.grid{grid-template-columns:1fr;padding-top:12px}.bar{padding:10px 12px}#drawing{height:475px}.brand{font-size:19px}h1{font-size:16px}}
 @media(max-width:610px){section.card .bar .row{flex:1;flex-wrap:nowrap}#examples{flex:1;min-width:0}nav{gap:8px}.brand{gap:7px;letter-spacing:-.35px}.brand svg{width:27px}h1{display:none}section.card .bar h2{display:none}#drawing{height:390px}.row{gap:6px}button,select,input{padding:7px 8px}form{padding:11px}form label{display:none}[role=tab]{flex:none;padding:11px 9px 8px;font-size:13px}.record{gap:7px}.record strong{font-size:12px}#catalog p{font-size:13px}.record small{font-size:11px}#entries{padding:0 12px 12px}}
+@container(max-width:460px){[role=tab]{flex:1;padding:12px 5px 9px;font-size:13px}}
+@container(max-width:395px){[role=tab]{font-size:12px;padding-inline:3px}[role=tab] b{margin-left:1px;padding:2px 3px}}
+@container(max-width:353px){[role=tablist]{flex-wrap:wrap}[role=tab]{flex:1 1 31%;padding-block:9px 6px}[role=tab]:nth-child(n+4){flex-basis:46%}}
 </style>
 </head>
 <body>
@@ -98,6 +102,7 @@ dialog::backdrop{background:#142e4070;backdrop-filter:blur(2px)}
 <button type="button" role="tab" id="tab-check" aria-controls="panel-check">Check<b id="count"></b></button>
 <button type="button" role="tab" id="tab-properties" aria-controls="panel-properties">Properties</button>
 <button type="button" role="tab" id="tab-ionization" aria-controls="panel-ionization">Ionization &amp; pKa</button>
+<button type="button" role="tab" id="tab-nmr" aria-controls="panel-nmr">¹³C NMR</button>
 </div>
 <div role="tabpanel" id="panel-text" aria-labelledby="tab-text" class="pad">
 <div class="row"><select id="format" aria-label="Format"></select><button type="button" id="get">Get structure</button><button type="button" id="set">Set structure</button></div>
@@ -114,6 +119,7 @@ dialog::backdrop{background:#142e4070;backdrop-filter:blur(2px)}
 <div id="analysis"></div>
 <div class="libraryrow"><button type="button" id="library" disabled><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4h4v16H3zm8 0h3v16h-3zm6 0 4 16"/></svg> pKa library</button></div>
 </div>
+<div role="tabpanel" id="panel-nmr" aria-labelledby="tab-nmr" hidden></div>
 </aside>
 </main>
 <footer class="wrap"><span>Same calls as Marvin JS</span><span>Calculated in this browser</span></footer>
@@ -126,12 +132,12 @@ dialog::backdrop{background:#142e4070;backdrop-filter:blur(2px)}
 <script>
 // Same calls as with Marvin JS; ChemaxonMarvinJs.createEditor('drawing') works too.
 const id = (s) => document.getElementById(s);
-const TABS = ['text', 'check', 'properties', 'ionization'];
+const TABS = ['text', 'check', 'properties', 'ionization', 'nmr'];
 const LABELS = [['formula', 'Molecular formula'], ['molecularWeight', 'Molecular weight', ' g/mol'], ['exactMass', 'Exact mass', ' Da'], ['charge', 'Net charge'],
   ['hBondDonors', 'H-bond donors'], ['hBondAcceptors', 'H-bond acceptors'], ['rotatableBonds', 'Rotatable bonds'], ['logP', 'logP'], ['tpsa', 'TPSA', ' Å²'],
   ['molarRefractivity', 'Molar refractivity'], ['heavyAtoms', 'Heavy atoms'], ['rings', 'Rings'], ['aromaticRings', 'Aromatic rings'], ['fractionCsp3', 'Fraction sp³ carbon']];
-const EXAMPLES = [['Aspirin', 'CC(=O)Oc1ccccc1C(=O)O'], ['L-Lactic acid', 'C[C@H](O)C(=O)O'], ['Sodium acetate', 'CC(=O)[O-].[Na+]'], ['Esterification', 'CC(=O)O.OCC>[H+]>CC(=O)OCC.O'],
-  ['Pyridine', 'c1ccncc1'], ['Glycine', 'NCC(=O)O'], ['Histidine', 'N[C@@H](Cc1cnc[nH]1)C(=O)O'], ['Ibuprofen', 'CC(C)Cc1ccc(CC(C)C(=O)O)cc1'], ['Carbon with five bonds (error)', '\n  Chemica\n\n  6  5  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0\n    1.4330    0.4433    0.0000 C   0  0\n    0.0212    1.4998    0.0000 C   0  0\n   -1.4199    0.4837    0.0000 C   0  0\n   -0.8988   -1.2009    0.0000 C   0  0\n    0.8644   -1.2259    0.0000 C   0  0\n  1  2  1  0\n  1  3  1  0\n  1  4  1  0\n  1  5  1  0\n  1  6  1  0\nM  END\n', 'mol']];
+const EXAMPLES = [['Aspirin', 'CC(=O)Oc1ccccc1C(=O)O'], ['Acetone', 'CC(=O)C'], ['Ethanol', 'CCO'], ['Benzene', 'c1ccccc1'], ['L-Lactic acid', 'C[C@H](O)C(=O)O'], ['Sodium acetate', 'CC(=O)[O-].[Na+]'], ['Esterification', 'CC(=O)O.OCC>[H+]>CC(=O)OCC.O'],
+  ['Pyridine', 'c1ccncc1'], ['Glycine', 'NCC(=O)O'], ['Histidine', 'N[C@@H](Cc1cnc[nH]1)C(=O)O'], ['Ibuprofen', 'CC(C)Cc1ccc(C(C)C(=O)O)cc1'], ['Carbon with five bonds (error)', '\n  Chemica\n\n  6  5  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0\n    1.4330    0.4433    0.0000 C   0  0\n    0.0212    1.4998    0.0000 C   0  0\n   -1.4199    0.4837    0.0000 C   0  0\n   -0.8988   -1.2009    0.0000 C   0  0\n    0.8644   -1.2259    0.0000 C   0  0\n  1  2  1  0\n  1  3  1  0\n  1  4  1  0\n  1  5  1  0\n  1  6  1  0\nM  END\n', 'mol']];
 function message(text = '', ok = true) {
   id('report').textContent = text;
   id('report').className = ok ? 'ok' : '';
@@ -164,6 +170,7 @@ async function start() {
   id('format').replaceChildren(...exportFormats.filter((f) => !/png|jpeg/.test(f)).map((f) => new Option(f, f, f === 'mol', f === 'mol')));
   const panel = Chemica.mountIonization(id('analysis'), editor, { pH: 4.0 });
 
+  let nmr;
   let active = 'text', typed = false, turn = 0;
   const fresh = (mine) => mine === turn;
   const views = {
@@ -204,6 +211,10 @@ async function start() {
       }) : []));
     },
     ionization() { panel.refresh(); },
+    nmr() {
+      // The mounted panel follows molchange itself and loads its data on demand.
+      nmr ??= Chemica.mountNMR(id('panel-nmr'), editor);
+    },
   };
   async function update() {
     const mine = ++turn;
@@ -221,6 +232,10 @@ async function start() {
       id('tab-' + t).setAttribute('aria-selected', t === active);
       id('tab-' + t).tabIndex = t === active ? 0 : -1;
       id('panel-' + t).hidden = t !== active;
+    }
+    if (active !== 'nmr' && nmr) {
+      nmr.destroy();
+      nmr = null;
     }
     if (focus) id('tab-' + active).focus();
     history.replaceState(null, '', active === 'text' ? location.pathname + location.search : '#' + active);

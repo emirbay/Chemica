@@ -35,8 +35,8 @@ section+section,.footer{border-top:1px solid var(--line)}
 .row,.spread,.tools,.legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .spread{justify-content:space-between}
 .badge{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;line-height:1.4;padding:4px 9px;color:#006452;background:#e1f5ec;border-radius:16px;font-weight:600}
-.badge:before{content:"";width:6px;height:6px;background:currentColor;border-radius:100%}
 .badge.estimate{background:#fff1d6;color:#86510f}
+.badge.estimate:before{content:"";width:6px;height:6px;background:currentColor;border-radius:100%}
 .sites{display:grid;gap:6px;margin-top:12px}
 .site{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .focus{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;text-align:left;font-weight:550}

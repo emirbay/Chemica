@@ -1,0 +1,49 @@
+name: Chemica CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Editor, APEX and 5,000 molecules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          check-latest: true
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: test/requirements-ci.txt
+      - name: Check package versions and platform dependencies
+        run: npm run test:lock
+      - name: Install dependencies and Chromium
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          python -m pip install -r test/requirements-ci.txt
+          python -m playwright install --with-deps chromium
+      - name: Build Chemica from source
+        id: build
+        run: npm run build
+      - name: Editor API and browser tests
+        timeout-minutes: 8
+        run: npm test
+      - name: Simulated APEX tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: python -u apex_plugin/test/test.py
+      - name: Verify 5,000 SMILES and MOL V3000 round trips
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 16
+        run: python -u test/reference_molecules.py --workers 3

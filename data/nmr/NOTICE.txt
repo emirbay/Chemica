@@ -4,12 +4,21 @@ Database rights remain with the contributors of nmrshiftdb2.
 https://svn.code.sf.net/p/nmrshiftdb2/code/trunk/snapshots/nmrshiftdb2datalicense.txt
 
 13c.json.gz is a derivative database under the same license.
-The index was compiled by cheminfo and distributed for nmr-predictor.
+The original 309,329 entries were compiled by cheminfo for nmr-predictor.
 https://raw.githubusercontent.com/cheminfo-js/spectra/master/packages/nmr-predictor/data/nmrshiftdb2-13c.json
 Chemica's data/pack-nmr.mjs omits element-only lookups and stores
 [median ppm, observation count, standard deviation in ppm or null]
 for each HOSE code at levels 2 through 5, rounded to two decimals.
 The gzip-compressed JSON index is available directly beside this notice.
+
+Chemica 0.8.2 adds 47,728 HOSE entries and 13,234 refined entries based
+on the assigned spectra from nmrshiftdb2withsignals.sd. The original
+observations are never pooled with overlapping records. New entries add a
+fourth column for the distinct structure count. A tab separates a HOSE
+code from its optional outer-shell signature. See data/nmr-prepare.mjs,
+data/nmr-expand.mjs and test/nmr-0.8.2.md in the Chemica repository.
+https://nmrshiftdb.nmr.uni-koeln.de/nmrshiftdbhtml/t1.html
+Source SD SHA-256 0e86688360e23c88ccf0eb82a1251315fa57ec6f5b376dc8886f3311793a0afe
 
 The carbon lookup adapts nmr-predictor 1.2.0 by cheminfo, MIT license.
 See LICENSE-nmr-predictor.txt. The browser worker uses OpenChemLib,

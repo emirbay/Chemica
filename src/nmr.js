@@ -27,6 +27,7 @@ export async function carbonInput(struct, service, { nucleus = '13C' } = {}) {
       throw new Error('This model supports only the isotope labels ²H (deuterium) and ¹³C.');
     }
     if (a.label === 'C') {
+      if (a.valence === 0 && g.atoms.length === 1) throw new Error('An isolated zero-valence carbon is outside the ¹³C model.');
       carbonAtoms.push(i + 1);
       a.isotope = 0;
     }

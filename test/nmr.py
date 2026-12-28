@@ -4,6 +4,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 from server import serve
+from nmr_rules import expected as expected_rating
 
 root = Path(__file__).resolve().parents[1]
 server = serve(0, str(root))
@@ -20,6 +21,19 @@ with sync_playwright() as pw:
     js = page.evaluate
     js("async()=>{window.e=await Chemica.createEditor('sketch')}")
     assert js("()=>e.predictNMR()") is None
+    # Destroy the first subscription before the iframe acknowledges it.
+    js("""async () => {
+      const save = e.predictNMR;
+      window.nmrCalls = 0;
+      e.predictNMR = (...args) => { nmrCalls++; return save.apply(e,args) };
+      const panel = Chemica.mountNMR(document.getElementById('denied'), e);
+      panel.destroy();
+      panel.refresh();
+      await e.importStructure('smiles','CCO');
+      await new Promise(resolve => setTimeout(resolve,350));
+      e.predictNMR = save;
+    }""")
+    assert js("()=>nmrCalls") == 0 and not any('/nmr/' in r for r in requests)
 
     def predict(smi):
         return js("""async s=>{
@@ -35,7 +49,13 @@ with sync_playwright() as pw:
     for smi in ['O', '*CC', 'CC.[Cl-]', 'CCO>>CC=O', 'C[CH2]', 'C[SiH2]B']:
         assert 'error' in predict(smi), smi
     assert js("()=>e.predictNMR({nucleus:'1H'}).then(()=>false,()=>true)")
+    for smi in ['[C]', '[13C]']:
+        assert 'zero-valence' in predict(smi).get('error', ''), smi
+        assert js("()=>e.exportStructure('smiles')") == smi
     assert not any('/nmr/' in r for r in requests)
+    for smi in ['C', '[13CH4]']:
+        assert predict(smi)['unmatched'][0]['type'] == 'CH4', smi
+        assert js("()=>e.exportStructure('smiles')") == smi
 
     # Smoke checks in ppm, allowing for variability between solvents.
     # Gottlieb et al., J. Org. Chem. 1997, Table 2 (CDCl3), DOI 10.1021/jo971176v.
@@ -75,32 +95,47 @@ with sync_playwright() as pw:
         result = predict(smi)
         assert not result['hasFormalCharge'] and not result['reference']
         assert not any('charged' in w.lower() for w in result['warnings'])
-    for smi in ['CC[NH3+]', 'CCC(=O)[O-]', '[NH3+]CC(=O)[O-]']:
+    assert methyl['unmatched'][0]['experimentalPpm'] == 25
+    assert acetate['unmatched'][0]['experimentalPpm'] == 181.4
+    reverse = predict('[O-]C(C)=O')
+    assert reverse['signals'][0]['atoms'] == [3] and reverse['signals'][0]['experimentalPpm'] == 23.1
+    assert not predict('[2H]C([2H])([2H])C(=O)[O-]')['reference']
+    for smi, values in [
+        ('CCC(=O)[O-]', [12.89, 33.416, 187.747]),
+        ('[NH3+]CC(=O)[O-]', [44.133, 175.225]),
+        ('C[NH+](C)C', [47.359]),
+        ('C[N+](C)(C)CCO', [56.584, 58.325, 70.117]),
+        ('[O-]C(=O)C[N+](C)(C)C', [56.053, 68.839, 172.009]),
+    ]:
+        r = predict(smi)
+        assert r['reference']['citation'].startswith('BMRB')
+        assert sorted(s['experimentalPpm'] for s in r['signals'] + r['unmatched']) == values
+        assert all(s['confidence'] != 'high' for s in r['signals'])
+    assert not predict('[CH+]1C=CC=CC=C1')['signals']
+    assert predict('C[NH2+]C')['signals'][0]['refined']
+    assert predict('C[NH2+]C')['signals'][0]['ppm'] != predict('C[NH+](C)C')['signals'][0]['ppm']
+    for smi in ['CC[NH3+]', 'CC[NH2+]CC']:
         result = predict(smi)
         assert result['hasFormalCharge'] and not result['reference']
         assert any('charged' in w.lower() for w in result['warnings'])
     aspirin = predict('CC(=O)Oc1ccccc1C(=O)O')
-    assert {s['confidence'] for s in aspirin['signals']} == {'low','medium','high'}
-    for s in aspirin['signals']:
-        if not s['saturated'] and (s['observations'] < 3 or s['std'] is None or s['std'] > 5):
-            assert s['confidence'] == 'low'
-        if s['confidence'] == 'high':
-            assert s['std'] is not None and s['std'] <= 2 and s['observations'] >= 3
-            assert s['saturated'] or (s['level'] >= 4 and s['observations'] >= 10)
+    assert {s['confidence'] for s in aspirin['signals']} >= {'medium', 'high'}
+    assert all(s['confidence'] == expected_rating(s, aspirin) for s in aspirin['signals'])
     # The root alone is level 1. Level 2 spans one bond: all of chloroform,
     # but only C-C in acetate. Its methyl is two bonds from the oxygens.
     whole = predict('ClC(Cl)Cl')['signals'][0]
     assert whole['level'] == 2 and whole['saturated'] and whole['confidence'] == 'medium', whole
     crowded = acetate['signals'][0]
     assert crowded['level'] == 2 and not crowded['saturated'] and crowded['confidence'] == 'low', crowded
-    assert crowded['observations'] > 1000 and crowded['std'] > 5
+    assert crowded['refined'] and crowded['structures'] >= 3
+    assert abs(crowded['ppm'] - 23.1) < 2
     assert all(s['saturated'] for s in acetone['signals'])
     sites = {s['atoms'][0]: s for s in aspirin['signals']}
     assert len(sites) == len(aspirin['signals']) == 9
     assert {i for i, s in sites.items() if s['saturated']} == {5, 6, 10}
     for i in (9, 11):
         s = sites[i]
-        assert s['level'] == 5 and not s['saturated'] and s['confidence'] == 'medium', s
+        assert s['level'] == 5 and not s['saturated'] and s['confidence'] == 'high', s
     # These assert both the denominator and the numerator to avoid vacuous passes.
     for smi, total, covered in [
         ('c1ccccc1',1,1), ('Cc1ccccc1',5,5), ('c1ccncc1',3,3),
@@ -113,17 +148,9 @@ with sync_playwright() as pw:
     # every rating follows the documented rule
     for smi in ['ClC(Cl)Cl', 'CC(=O)C', 'Cc1ccccc1', 'CC(=O)Oc1ccccc1C(=O)O', 'Cn1cnc2c1c(=O)n(C)c(=O)n2C',
                 'CC(C)CCCC(C)C1CCC2C3CC=C4CC(O)CCC4(C)C3CCC12C', 'CC1(C)SC2C(NC(=O)Cc3ccccc3)C(=O)N2C1C(=O)O']:
-        for s in predict(smi)['signals']:
-            level, n, sd = s['level'], s['observations'], s['std']
-            if s['saturated']:
-                want = 'low' if sd is not None and sd > 5 else 'high' if sd is not None and sd <= 2 and n >= 3 else 'medium'
-            elif level == 2 or n < 3 or sd is None or sd > 5:
-                want = 'low'
-            elif level >= 4 and n >= 10 and sd <= 2:
-                want = 'high'
-            else:
-                want = 'medium'
-            assert s['confidence'] == want, (smi, s)
+        result = predict(smi)
+        for s in result['signals']:
+            assert s['confidence'] == expected_rating(s, result), (smi, s)
     print('Deuterium, charge-specific comparisons and confidence levels passed')
     explicit = predict('[H]OC(=O)C')
     assert [s['atoms'] for s in explicit['signals']] == [[3], [5]]
@@ -222,6 +249,9 @@ with sync_playwright() as pw:
         rows = list(csv.DictReader(f))
     assert not rows[1]['predicted_ppm'] and not rows[1]['confidence'] and not rows[1]['hose_level']
     assert rows[1]['formal_charges_present'] == 'true'
+    assert rows[1]['experimental_ppm'] == '181.4' and rows[0]['experimental_ppm'] == '23.1'
+    assert rows[0]['refined'] == 'true' and rows[1]['experimental_source'].startswith('https://')
+    assert 'Atom 2 · 181.4 ppm' in panel.locator('#sample').inner_text()
     assert rows[0]['whole_molecule'] == 'false' and rows[1]['whole_molecule'] == ''
     assert 'whole molecule' not in panel.locator('#rows button').first.get_attribute('title')
     page.locator('#examples').select_option(label='Ibuprofen')

@@ -259,6 +259,11 @@ export class Sketch {
     } finally {
       this.#reading = null;
     }
+    // Indigo drops the explicit zero valence of a standalone bracket carbon.
+    // Preserve [C] and isotope variants without changing methane or bonded sites.
+    if (struct.atoms.size === 1 && typeof source === 'string' && /^\s*\[\d*C(?::\d+)?\]\s*$/.test(source)) {
+      struct.atoms.forEach(a => { if (a.label === 'C') a.explicitValence = 0; });
+    }
     struct.rescale();
     return struct;
   }

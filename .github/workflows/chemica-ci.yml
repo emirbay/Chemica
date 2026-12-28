@@ -9,9 +9,9 @@ permissions:
 
 jobs:
   test:
-    name: Editor, APEX and 5,000 molecules
+    name: Editor, APEX, ionization and ¹³C NMR
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
         with:
@@ -36,7 +36,23 @@ jobs:
       - name: Build Chemica from source
         id: build
         run: npm run build
+      - name: ¹³C NMR model, browser and assigned reference shifts
+        timeout-minutes: 5
+        run: |
+          npm run test:nmr
+          npm run test:nmr-benchmark
+      - name: Check 5,000 assigned ¹³C spectra and 221 net ions
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          npm run test:nmr-ions
+          npm run test:nmr-experimental
+      - name: Ionization and pKa
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: npm run test:ionization
       - name: Editor API and browser tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 8
         run: npm test
       - name: Simulated APEX tests

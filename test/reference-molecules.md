@@ -5,7 +5,7 @@ The workflow in `.github/workflows/chemica-ci.yml` runs on pushes to any branch 
 ## What runs
 
 1. Verify that the package and lockfile agree, install dependencies, and rebuild Chemica.
-2. Run the project's browser tests with `npm test`.
+2. Check the NMR browser panel, [assigned spectra and ions](nmr-0.8.2.md), and ionization calculations. Then run the editor browser tests with `npm test`.
 3. Run the simulated APEX tests. These do not connect to an Oracle instance.
 4. Run `test/reference_molecules.py` in three headless Chromium processes. Each handles a different portion of the reference set. A failure in one test step does not hide results from subsequent tests when the build succeeded.
 

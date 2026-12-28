@@ -12,6 +12,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 from server import serve
+from nmr_rules import expected
 
 # Gottlieb, Kotlyar and Nudelman, J. Org. Chem. 1997, Table 2 (CDCl3).
 # Map one-based atom positions in each SMILES to the assigned ppm. Never
@@ -78,8 +79,8 @@ SURVEY = [
 ]
 
 
-def expected(signal):
-    """The rating the documented rule calls for. Kept independent of the worker."""
+def v081(signal):
+    """The 0.8.1 rating rule, applied to the same matches for comparison."""
     level, n, sd = signal['level'], signal['observations'], signal['std']
     if signal['saturated']:
         if sd is not None and sd > 5:
@@ -111,7 +112,7 @@ def check_groups(name, smiles, result, drawing, reference=None):
         problems.append(f'{name}: carbon assignments missing or duplicated')
     for s in groups:
         positions = tuple(s['atoms'])
-        old_whole = old_rating = target = error = None
+        old_rating = target = error = None
         if 'level' in s:
             seen = {positions[0] - 1}
             distance = 0
@@ -122,9 +123,8 @@ def check_groups(name, smiles, result, drawing, reference=None):
                 seen = expanded
                 distance += 1
             whole = distance <= s['level'] - 1
-            old_whole = distance <= s['level']
-            old_rating = expected(dict(s, saturated=old_whole))
-            if whole != s['saturated'] or s['confidence'] != expected(dict(s, saturated=whole)):
+            old_rating = v081(s)
+            if whole != s['saturated'] or s['confidence'] != expected(s, result):
                 problems.append(f'{name} {positions}: incorrect coverage or confidence')
             if reference is not None and positions in reference:
                 target = reference[positions]
@@ -133,7 +133,7 @@ def check_groups(name, smiles, result, drawing, reference=None):
                          atoms=' '.join(map(str, positions)), type=s['type'], ppm=s.get('ppm'),
                          experimental_ppm=target, absolute_error_ppm=error, level=s.get('level'),
                          observations=s.get('observations'), sd=s.get('std'),
-                         previous_whole=old_whole, whole=s.get('saturated'),
+                         refined=s.get('refined'), whole=s.get('saturated'),
                          previous_rating=old_rating, rating=s.get('confidence')))
 
 
@@ -199,6 +199,10 @@ with sync_playwright() as pw:
               f'      {tally["high"]:3d}/{tally["medium"]:3d}/{tally["low"]:3d}')
 
     total = sum(ratings.values())
+    if len(SURVEY) != 40 or carbons != 382 or matched < 364 or total < 273:
+        problems.append('Survey fell below the 0.8.1 coverage baseline')
+    if len(PUBLISHED) != 15 or len(errors) != 29:
+        problems.append('The 29 assigned references must all be compared')
     print(f'\n{carbons} carbons · {matched} matched ({100 * matched / carbons:.1f}%) · '
           f'{total} signals · {whole} covering the whole molecule')
     print('levels: ' + ', '.join(f'{k}: {levels_all.get(k, 0)}' for k in (5, 4, 3, 2)))
@@ -217,8 +221,7 @@ for dataset in ('published', 'survey'):
     subset = [r for r in rows if r['dataset'] == dataset and r['rating']]
     for prefix in ('previous_', ''):
         counts = Counter(r[prefix + 'rating'] for r in subset)
-        covered = sum(r[prefix + 'whole'] for r in subset)
-        print(dataset, prefix.rstrip('_') or 'current', dict(counts), 'whole', covered)
+        print(dataset, prefix.rstrip('_') or 'current', dict(counts))
     print('Changed ratings', sum(r['previous_rating'] != r['rating'] for r in subset))
 
 if args.csv:

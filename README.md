@@ -15,6 +15,8 @@ See the [integration guide and model limitations](IONIZATION.md) for the JavaScr
 
 Open the [¹³C NMR tab](demo/index.html#nmr) beside Ionization & pKa. Choose **Acetone**, then select the methyl peak to see both equivalent carbons in the drawing. Drag across the spectrum to zoom, use **Full range** to reset it, or download the assignments as CSV. Each prediction shows its HOSE level and a qualitative confidence rating. The panel flags limited coverage of charged environments and explains when deuterium is treated as hydrogen.
 
+Version 0.8.2 refines shallow matches using the atoms at the edge of each fragment. Seven charged drawings show published measurements by atom alongside predictions. See the [0.8.2 test report](test/nmr-0.8.2.md) for coverage, errors by confidence level and how to rerun the benchmarks.
+
 ```js
 const result = await editor.predictNMR({ nucleus: '13C' });
 if (result) console.log(result.signals, result.unmatched);
@@ -247,9 +249,16 @@ In a drawn reaction, put a `+` between separate reactants or products; without i
 
 ```
 npm ci && npm run build
-pip install rdkit playwright && playwright install chromium
+python3 -m pip install -r test/requirements-ci.txt
+python3 -m playwright install chromium
 npm run test:lock                          # lockfile covers macOS, Windows, Linux
 npm test                                   # API, buttons and round trips
+npm run test:ionization                   # pKa, protonation, charts and panel
+npm run test:nmr                          # HOSE model and browser panel
+npm run test:nmr-benchmark                # 29 reference shifts and a survey of 40 drawings
+npm run test:nmr-ions                     # 221 withheld net ions
+npm run test:nmr-experimental             # 5,000 withheld structures with assigned shifts
+python3 test/reference_molecules.py --workers 3  # separate structure round trips
 python3 test/fuzz.py <folder of .mol/.mrv> # damages files at random and checks the result
 python3 test/corpus.py <folder of .mrv>    # your own files, compared by RDKit
 ```

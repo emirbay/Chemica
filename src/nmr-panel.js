@@ -40,15 +40,17 @@ const template = `
       <span class="stats"><span title="Number of matched shifts">Refs</span><span title="Standard deviation of reference shifts in ppm">SD</span></span>
     </div>
     <div id="rows"></div>
-    <p id="support" class="sub">Confidence rates the HOSE match using level, reference count and spread. It does not predict the error in ppm.</p>
+    <p id="support" class="sub">Confidence uses match depth, reference count and spread. Individual errors can be larger than the reference SD.</p>
   </section>
   <div class="foot">
     <details><summary>How to read these estimates</summary>
       <p>Each row groups equivalent carbons. Different groups can share a predicted shift. All sticks have equal height. Peak intensities and splitting are outside this model.</p>
       <p>HOSE codes describe each carbon’s bonded surroundings. Chemica shows the median shift from the most specific matching environment. Refs counts observations. SD is their spread in ppm, available for two or more observations. It does not measure prediction accuracy.</p>
       <p><b>Level</b> ranges from 2 to 5. Level 1 is the carbon itself. Level 2 includes its immediate neighbors, and level 5 extends four bonds. “Whole molecule” means the matched fragment contains every heavy atom in this drawing. It does not identify which compounds supplied the observations.</p>
-      <p>With whole-molecule coverage, confidence is <b>Low</b> for SD above 5 ppm, <b>High</b> for SD up to 2 ppm with at least 3 observations, and <b>Medium</b> otherwise. A single observation leaves the spread unknown.</p>
-      <p>Otherwise <b>Low</b> means level 2, fewer than 3 observations, or SD above 5 ppm or unavailable. <b>High</b> requires level 4 or 5, at least 10 observations and SD up to 2 ppm. Other matches are <b>Medium</b>. Equivalent carbons from one molecule may contribute multiple observations.</p>
+      <p>At levels 2 and 3 Chemica can refine partial matches by checking hydrogen counts, bonding, charge and ring size at the edge of the fragment. This requires at least three distinct reference structures.</p>
+      <p><b>Low</b> includes all matches with SD above 5 ppm and partial level 2 matches. Partial level 3 matches are Low unless at least 10 observations have SD up to 2 ppm.</p>
+      <p><b>High</b> requires SD up to 2 ppm and at least 3 observations at level 5 or 10 at level 4. For whole molecules it requires support from at least three structures, estimated from equivalent carbons if needed. Charged drawings and ambiguous relative stereochemistry are capped at Medium.</p>
+      <p>Other matches are <b>Medium</b>. Small reference sets can have unknown spread. These ratings describe average performance across groups of matches.</p>
       <p>The reference data combine solvents and conditions. Predictions use the structure as drawn, independently of the pH slider.</p>
       <p><a id="data" download>Download the reference index</a> · JSON, gzip</p>
     </details>
@@ -76,9 +78,10 @@ function confidenceLabel(value) {
 }
 
 function save(rows, license, result) {
-  const lines = [['atom_ids', 'carbon_type', 'predicted_ppm', 'hose_level', 'whole_molecule', 'observations', 'reference_sd_ppm', 'source', 'license', 'confidence', 'formal_charges_present', 'deuterium_as_hydrogen']];
+  const lines = [['atom_ids', 'carbon_type', 'predicted_ppm', 'hose_level', 'whole_molecule', 'observations', 'reference_sd_ppm', 'source', 'license', 'confidence', 'formal_charges_present', 'deuterium_as_hydrogen', 'refined', 'reference_structures', 'experimental_ppm', 'experimental_source']];
   for (const row of rows) {
-    lines.push([row.atoms.join(' '), row.type, row.ppm, row.level, row.saturated ?? '', row.observations, row.std, 'nmrshiftdb2', license, row.confidence, result.hasFormalCharge, result.deuterated]);
+    lines.push([row.atoms.join(' '), row.type, row.ppm, row.level, row.saturated ?? '', row.observations, row.std, 'nmrshiftdb2', license, row.confidence, result.hasFormalCharge, result.deuterated,
+      row.refined ?? '', row.structures, row.experimentalPpm, row.experimentalPpm == null ? '' : result.reference.url]);
   }
   const a = document.createElement('a');
   a.download = 'chemica-13c.csv';
@@ -181,6 +184,7 @@ export function mountNMR(host, editor, libraryBase) {
   };
 
   async function selection() {
+    if (dead) return;
     const current = revision;
     const sel = await editor.getSelection();
     if (dead || current !== revision) return;
@@ -216,7 +220,7 @@ export function mountNMR(host, editor, libraryBase) {
     get('status').hidden = true;
     get('results').hidden = false;
     get('spectrum').hidden = !signals.length;
-    const coverage = missing && result.carbonCount > 1 ? (result.carbonCount - missing) + ' of ' + unit(result.carbonCount, 'carbon') + ' matched'
+    const coverage = missing ? (result.carbonCount - missing) + ' of ' + unit(result.carbonCount, 'carbon') + ' matched'
       : unit(result.carbonCount, 'carbon');
     get('summary').textContent = coverage + ' · ' + unit(signals.length, 'assignment') + ' · HOSE';
     get('badge').hidden = !signals.length;
@@ -224,7 +228,9 @@ export function mountNMR(host, editor, libraryBase) {
     get('notice').replaceChildren(...warnings.map((text) => tableCell(text, 'p')));
     get('reference').hidden = !reference;
     if (reference) {
-      get('sample').textContent = reference.sample + ' in ' + reference.solvent + ' · ' + reference.ppm.join(', ') + ' ppm';
+      const assignments = rows.filter(s => s.experimentalPpm != null).sort((a,b) => b.experimentalPpm - a.experimentalPpm);
+      const values = assignments.map(s => (s.atoms.length === 1 ? 'Atom ' : 'Atoms ') + s.atoms.join(', ') + ' · ' + s.experimentalPpm + ' ppm');
+      get('sample').textContent = [reference.sample + ' in ' + reference.solvent, ...values].join('\n');
       get('source').href = reference.url;
       get('source').textContent = reference.citation + ' ↗';
     }
@@ -234,7 +240,8 @@ export function mountNMR(host, editor, libraryBase) {
       const button = document.createElement('button');
       button.className = 'grid';
       button.title = s.level
-        ? 'HOSE level ' + s.level + (s.saturated ? ', covering the whole molecule' : '') + ' · Select ' + unit(s.atoms.length, 'atom')
+        ? 'HOSE level ' + s.level + (s.saturated ? ', covering the whole molecule' : '')
+          + (s.refined ? ', refined using ' + s.structures + ' structures' : '') + ' · Select ' + unit(s.atoms.length, 'atom')
         : 'No matching environment';
       const rating = tableCell(confidenceLabel(s.confidence));
       rating.className = 'rating ' + (s.confidence || 'missing');
@@ -258,6 +265,7 @@ export function mountNMR(host, editor, libraryBase) {
     return selection();
   }
   function refresh() {
+    if (dead) return;
     const current = ++revision;
     clearTimeout(timer);
     pending('Preparing ¹³C prediction…');

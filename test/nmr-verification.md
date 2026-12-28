@@ -1,5 +1,7 @@
 # Chemica 0.8.1 · ¹³C NMR verification
 
+This report records the 0.8.1 results. See the [0.8.2 release report](nmr-0.8.2.md) for the current method, corrected SD import and independent evaluation. To reproduce the results below, use the 0.8.1 sources and index.
+
 The corrected match radius changes the confidence of **11 of 273** matched
 signals in the 40-drawing survey. All chemical shifts stayed the same.
 On 615 molecules held out of a separately built index, the mean absolute

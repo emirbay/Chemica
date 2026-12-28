@@ -18,35 +18,60 @@ neighbors. Level 5 extends four bonds. A match has `saturated: true` when
 every heavy atom in the drawing lies within `level - 1` bonds of that carbon.
 The five-level cap alone says nothing about coverage.
 
-**Confidence** describes support for the match. The following rules use reference
-observations and their standard deviation (SD). A missing SD means the spread
-is unknown.
+For a partial match at level 2 or 3, the worker first looks for the same
+HOSE code with additional information about the center and the atoms at the
+edge of the fragment. It compares element, formal charge, hydrogen count,
+aromaticity or π bonding, and the smallest ring size (8 or more is one
+category). A refined median requires at least three distinct reference
+structures. If none qualifies, the ordinary HOSE median remains available.
 
-| Coverage of the drawing | High | Low | Medium |
+**Confidence** describes support for an assignment. We chose the rules using
+615 CDCl₃ structures and evaluated them on a separate set of 5,000 assigned
+spectra. They give no probability or individual error bound.
+
+| Match | High | Medium | Low |
 | --- | --- | --- | --- |
-| Whole molecule | At least 3 observations and SD ≤ 2 ppm | SD > 5 ppm | Other matches, including one observation |
-| Partial | Level 4 or 5, at least 10 observations and SD ≤ 2 ppm | Level 2, fewer than 3 observations, missing SD or SD > 5 ppm | Other matches |
+| Whole drawing | SD ≤ 2 ppm and support from three structures¹ | All other matches with SD ≤ 5 ppm or missing | SD > 5 ppm |
+| Partial level 5 | SD ≤ 2 ppm and at least 3 observations | Other matches with SD ≤ 5 ppm or missing | SD > 5 ppm |
+| Partial level 4 | SD ≤ 2 ppm and at least 10 observations | Other matches with SD ≤ 5 ppm or missing | SD > 5 ppm |
+| Partial level 3 | Never | SD ≤ 2 ppm and at least 10 observations | All other matches |
+| Partial level 2 | Never | Never | Always |
 
-Whole-molecule coverage describes the query. The index does not identify
-the compounds behind a match. At level 2, chloroform's central carbon reaches
-all three chlorines. Acetate's methyl reaches only the adjacent carbon, so
-that match is partial and Low. Its reference SD is also large at 6.21 ppm.
+¹ New whole-drawing entries store a count of distinct structures. The original
+index has only observation counts. In that case, High requires at least three
+times as many observations as equivalent carbons in the group. This is a
+proxy. Reaching every atom in the drawing does not identify the compounds
+that supplied the observations.
 
-The [experimental validation](test/nmr-verification.md) found lower average
-errors for better-supported matches. The ratings give no individual error
-bound. No whole-molecule matches occurred in the disjoint test, so the
-special rule for those matches still has limited evidence.
+Charged drawings and drawings with ambiguous relative stereochemistry
+receive at most Medium. For multiple stereocenters with missing configurations,
+Chemica maps a canonical copy back to the drawing to reduce layout dependence.
+Draw explicit stereobonds wherever known. Individual assignments to prochiral
+sites can still interchange under renumbering.
+
+See the [0.8.2 validation report](test/nmr-0.8.2.md) for errors by rating,
+the comparison against ordinary HOSE lookup and limitations.
 
 ### Charged structures
 
 Formal charges are preserved, including opposite charges in the same molecule. Charged environments have limited coverage, so the panel flags them and lists any unmatched atoms. No neutral analog is substituted. If some carbons are unmatched, the summary counts matched carbon atoms separately from equivalent groups.
 
-Two exact ions have a separate **Experimental comparison**. These measurements refer to the named salts in the specified solvents. They are excluded from predicted sticks, confidence, match counts and CSV shifts.
+Seven charged drawings have a separate **Experimental comparison**. Chemica assigns the measurements to atom numbers even when there is no HOSE prediction. Measurements do not contribute to predicted sticks, confidence or match counts. The first two references are reported for the named salts.
 
 - Methylammonium ion · [methylammonium iodide in DMSO-d₆, US 2025/0214937 A1](https://patents.google.com/patent/US20250214937A1/en) · 25.00 ppm
 - Acetate ion · [sodium acetate in D₂O, NMIA QNMR006](https://www.lgcstandards.com/medias/sys_master/root/he9/h8d/11115651825694/COA_NMIAQNMR006_ST-WB-CERT-6905048-1-1-1/COA-NMIAQNMR006-ST-WB-CERT-6905048-1-1-1.PDF#page=4) · 181.4 and 23.1 ppm
 
-The worker matches each ion by its complete structure with formal charges after removing explicit hydrogens. Deuterated inputs skip these two comparisons.
+Five further comparisons use assigned BMRB shifts in D₂O at pH 7.4 and 298 K, referenced to DSS. The names are the database sample names. Chemica links them to the indicated charged drawings for comparison at those conditions. For choline and betaine, the middle reported component represents a split resonance.
+
+| Drawing | Sample | Observed ppm in carbon order, equivalent methyls listed once |
+| --- | --- | --- |
+| `[NH3+]CC(=O)[O-]` | [Glycine](https://bmrb.io/metabolomics/mol_summary/show_data.php?id=bmse000089) | 44.133, 175.225 |
+| `CCC(=O)[O-]` | [Propionic acid](https://bmrb.io/metabolomics/mol_summary/show_data.php?id=bmse000179) | 12.890, 33.416, 187.747 |
+| `C[NH+](C)C` | [Trimethylamine](https://bmrb.io/metabolomics/mol_summary/show_data.php?id=bmse000224) | 47.359 |
+| `C[N+](C)(C)CCO` | [Choline](https://bmrb.io/metabolomics/mol_summary/show_data.php?id=bmse000285) | 56.584, 70.117, 58.325 |
+| `C[N+](C)(C)CC(=O)[O-]` | [Betaine](https://bmrb.io/metabolomics/mol_summary/show_data.php?id=bmse000069) | 56.053, 68.839, 172.009 |
+
+The complete drawing must match after explicit hydrogen removal, with the same formal charges. Deuterated drawings skip these comparisons. An isolated bracket carbon such as `[13C]` keeps zero valence on import and is outside the model. Ordinary methane and `[13CH4]` remain distinct from isolated carbon.
 
 ## JavaScript API
 
@@ -64,17 +89,19 @@ The call returns `null` for an empty canvas. The result includes `nucleus`, `met
 
 Each predicted signal includes `confidence` as `low`, `medium` or `high`. Unmatched groups have no assigned confidence or level. The result also includes `deuterated`, `hasFormalCharge`, an array of `warnings` and an optional experimental `reference` (otherwise `null`). CSV includes `whole_molecule` (the `saturated` flag), `confidence`, `formal_charges_present` and `deuterium_as_hydrogen` alongside `hose_level`.
 
+The result also includes `ambiguousStereo`. Each signal has `refined` and `structures` (distinct reference structures, or `null` for legacy records). Either a signal or an unmatched group can have `experimentalPpm`. The CSV adds `refined`, `reference_structures`, `experimental_ppm` and `experimental_source`. A blank `predicted_ppm` always means the model had no match.
+
 Use one connected organic molecule with up to 300 drawn atoms. The supported elements are H, C, N, O, F, Si, P, S, Cl, Br and I. Unsupported nuclei, disconnected fragments, reactions, queries, radicals, unsupported isotopes or elements, special bonds, impossible valences and carbon-free inputs reject with a message.
 
 `Chemica.mountNMR(element, editor)` creates a live panel that follows drawing and selection changes. The returned controller exposes `refresh()` and `destroy()`. Module users can import `mountNMR` from `chemica.mjs`. The demo mounts the panel only when the tab is open. The first valid request starts a local Web Worker. The worker caches the reference index for subsequent drawings until the editor frame is closed or reloaded. Molecules stay in the browser.
 
 ## Deployment and data
 
-Serve the full `dist/` tree over HTTP(S). Keep `nmr/worker.js`, `nmr/13c.json.gz` and the accompanying notices beside the rest of the distribution. Serve the worker as JavaScript. The index is gzip-compressed JSON, approximately 5.8 MB. Recent browsers support the required module workers and `DecompressionStream`. The worker can also read an index already decompressed by the web server.
+Serve the full `dist/` tree over HTTP(S). Keep `nmr/worker.js`, `nmr/13c.json.gz` and the accompanying notices beside the rest of the distribution. Serve the worker as JavaScript. The index is gzip-compressed JSON, approximately 6.9 MB. Recent browsers support the required module workers and `DecompressionStream`. The worker can also read an index already decompressed by the web server.
 
-The worker uses OpenChemLib and a carbon-only adaptation of [nmr-predictor 1.2.0](https://www.npmjs.com/package/nmr-predictor) with the [cheminfo carbon index](https://raw.githubusercontent.com/cheminfo-js/spectra/master/packages/nmr-predictor/data/nmrshiftdb2-13c.json). The packed [reference data](data/nmr/13c.json.gz) contain 309,329 HOSE environments from [nmrshiftdb2](https://nmrshiftdb.nmr.uni-koeln.de/portal) and are distributed under the [nmrshiftdb2 Database License](data/nmr/LICENSE-nmrshiftdb2.txt). Retain the attribution, license and access to the data when redistributing this feature. Review section 4.5 before integrating the predictor into another application. See the [notice](data/nmr/NOTICE.txt) for provenance.
+The worker uses OpenChemLib and a carbon-only adaptation of [nmr-predictor 1.2.0](https://www.npmjs.com/package/nmr-predictor) with the [cheminfo carbon index](https://raw.githubusercontent.com/cheminfo-js/spectra/master/packages/nmr-predictor/data/nmrshiftdb2-13c.json). The packed [reference data](data/nmr/13c.json.gz) contain 357,057 ordinary and 13,234 refined HOSE entries from [nmrshiftdb2](https://nmrshiftdb.nmr.uni-koeln.de/portal) and are distributed under the [nmrshiftdb2 Database License](data/nmr/LICENSE-nmrshiftdb2.txt). Retain the attribution, license and access to the data when redistributing this feature. Review section 4.5 before integrating the predictor into another application. See the [notice](data/nmr/NOTICE.txt) for provenance.
 
-The checked-in data support offline builds once dependencies are installed. To reproduce the index manually from the original downloaded JSON, run `node data/pack-nmr.mjs /path/to/nmrshiftdb2-13c.json`. The script checks the input digest, omits level 1, retains median, count and SD, and compresses the result.
+The checked-in data support offline builds once dependencies are installed. The [data preparation instructions](test/nmr-0.8.2.md#reproduction) explain how to reproduce the new entries, validation files and baseline.
 
 ## Tests
 
@@ -82,6 +109,7 @@ Run `npm ci` and `npm run build` first. The browser tests use Python Playwright 
 
 - `npm run test:nmr` decodes real HOSE fragments to check coverage at levels 2–5, then tests assignments, deuterium, charges, confidence, loading, selection and CSV in the browser.
 - `npm run test:nmr-benchmark -- --csv benchmark.csv` checks 29 assigned shifts from [Gottlieb et al., Table 2](https://research.cbc.osu.edu/mcgrier.1/wp-content/uploads/2014/12/nmr-shifts.pdf#page=3) and surveys 40 drawings. Both sets are in [the benchmark script](test/nmr-benchmark.py). Omit the CSV option for a console report.
-- `npm run test:nmr-holdout -- /path/to/nmrshiftdb2withsignals.sd holdout.csv` builds a temporary index with the experimental test structures excluded. The last argument is optional. The script also accepts a gzip-compressed SD file. It leaves the browser index unchanged.
+- `npm run test:nmr-experimental` evaluates the worker model with a separate reference index excluding 5,000 test molecules. `npm run test:nmr-ions` runs the independent 221-ion check. Both use pinned local data.
+- `npm run test:nmr-holdout -- /path/to/nmrshiftdb2withsignals.sd holdout.csv` retains the earlier 615-structure comparison with plain HOSE. This is now a calibration set. The optional CSV path records the rebuilt index's results.
 
-See the [verification report](test/nmr-verification.md) for the data source, split, error measurements and limits.
+See the [current report](test/nmr-0.8.2.md) or [historical 0.8.1 results](test/nmr-verification.md).

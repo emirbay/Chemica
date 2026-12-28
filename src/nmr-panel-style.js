@@ -35,6 +35,7 @@ i{display:inline-block;height:9px;width:9px;border-radius:50%;background:var(--t
 #notice,#reference{font-size:12.5px;margin-top:11px;background:#fff7e8;padding:9px 11px;border-radius:7px;color:#804608}
 #reference{background:#eff5fb;color:#223f53}
 #notice p+p,#sample{margin-top:4px}
+#sample{white-space:pre-line}
 #support{padding:8px 18px 7px;font-size:12px}
 .assignments,.foot{border-top:1px solid var(--line)}
 .assignments{padding:13px 0 4px}

@@ -200,18 +200,20 @@ export async function createEditor(parent, url, settings) {
     clearTimeout(timer);
   }
   const editor = Object.fromEntries(PROXIED.map((m) => [m, (...args) => call(m, args)]));
-  const handlers = {};
+  const handlers = Object.create(null);
   editor.on = async (type, fn) => {
-    if (!handlers[type]) {
-      handlers[type] = new Set();
-      try {
-        await call('on', [type], () => [...handlers[type]].forEach((h) => h()));
-      } catch (e) {
-        delete handlers[type];
-        throw e;
-      }
+    // A panel can unsubscribe before its first registration is acknowledged.
+    if (handlers[type]) {
+      handlers[type].add(fn);
+      return;
     }
-    handlers[type].add(fn);
+    const listeners = handlers[type] = new Set([fn]);
+    try {
+      await call('on', [type], () => [...listeners].forEach((h) => h()));
+    } catch (e) {
+      delete handlers[type];
+      throw e;
+    }
   };
   editor.off = async (type, fn) => {
     if (fn) handlers[type]?.delete(fn);

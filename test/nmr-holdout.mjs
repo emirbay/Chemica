@@ -2,7 +2,8 @@
 // The shipped index has no compound IDs. Rebuild a temporary reference index
 // from a disjoint set of structures before scoring the experimental spectra.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { carbonEnvironments } from '../src/nmr-context.js';
+import { split } from '../data/nmr-records.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { Molecule } from 'openchemlib';
@@ -15,75 +16,6 @@ function median(xs) {
   return (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2;
 }
 
-// Spectrum 0 only. SD assignments use zero-based atom numbers. Require
-// one explicit assignment per carbon, without guessing or ordering peaks.
-function readRecord(block) {
-  if (!block.includes('> <Spectrum 13C 0>') || /<[^>]*Program>/i.test(block)) return;
-  const fields = Object.fromEntries([...block.matchAll(/^> <([^>\n]+)>\n([^\n]*)/gm)].map(m => [m[1], m[2].trim()]));
-  const key = fields['INChI key']?.split('-')[0];
-  const id = fields['nmrshiftdb2 ID'];
-  if (!/^[A-Z]{14}$/.test(key ?? '') || !/^\d+$/.test(id ?? '')) return;
-  const lines = block.slice(0, block.indexOf('M  END') + 6).split('\n');
-  if (!lines[3]?.endsWith('V2000')) return;
-  const n = Number(lines[3].slice(0, 3));
-  if (!(n >= 2 && n <= 40)) return;
-  const labels = lines.slice(4, 4 + n).map(line => line.slice(31, 34).trim());
-  if (!labels.every(a => /^(C|N|O|F|P|S|Cl|Br|I|Si)$/.test(a))) return;
-  const shifts = new Map();
-  for (const entry of fields['Spectrum 13C 0'].split('|').filter(Boolean)) {
-    const [ppm, , pos] = entry.split(';');
-    if (!/^\d+$/.test(pos) || !ppm.trim() || !(+ppm >= -50 && +ppm <= 300)
-        || labels[+pos] !== 'C' || shifts.has(+pos + 1)) return;
-    shifts.set(+pos + 1, +ppm);
-  }
-  if (!shifts.size || shifts.size !== labels.filter(a => a === 'C').length) return;
-  // The molfile atom map preserves the original experimental assignment.
-  for (let i = 0; i < n; i++) {
-    const line = lines[i + 4];
-    lines[i + 4] = line.slice(0, 60) + String(i + 1).padStart(3) + line.slice(63);
-  }
-  const molfile = lines.join('\n') + '\n';
-  const mol = Molecule.fromMolfile(molfile);
-  mol.ensureHelperArrays(Molecule.cHelperNeighbours);
-  if (mol.getAllAtoms() !== n || mol.getFragmentNumbers(new Array(n), false, false) !== 1) return;
-  for (let i = 0; i < n; i++) {
-    if (mol.getAtomMapNo(i) !== i + 1 || mol.getAtomLabel(i) !== labels[i]
-        || mol.getAtomCharge(i) || mol.getAtomMass(i) || mol.getAtomRadical(i)) return;
-    mol.setAtomMapNo(i, 0);
-  }
-  mol.stripStereoInformation();
-  const graph = mol.getIDCode();
-  const field = Number(fields['Field Strength [MHz]']?.match(/^0:(\S+)/)?.[1]);
-  const test = field > 0 && /^0:Chloroform-D1 \(CDCl3\)(?:$| \d+:)/.test(fields.Solvent);
-  const assisted = /predict|calculat|simulat/i.test(fields['Assignment Method'] ?? '');
-  return { key, graph, id, shifts, molfile, test, assisted };
-}
-
-function split(path) {
-  const bytes = readFileSync(path);
-  const data = path.endsWith('.gz') ? gunzipSync(bytes) : bytes;
-  console.log('SD SHA-256', createHash('sha256').update(data).digest('hex'));
-  const records = data.toString('latin1').split(/\$\$\$\$\r?\n/)
-    .map(block => readRecord(block.replaceAll('\r', ''))).filter(Boolean);
-  // Give measured CDCl3 records priority. Exclude any reference sharing
-  // either the connectivity block of the InChIKey or a stereo-stripped graph.
-  const keys = new Set(), graphs = new Set();
-  const train = [], test = [];
-  for (const heldOut of [true, false]) {
-    for (const row of records) {
-      if (row.test !== heldOut || keys.has(row.key) || graphs.has(row.graph)) continue;
-      keys.add(row.key);
-      graphs.add(row.graph);
-      (heldOut ? test : train).push(row);
-    }
-  }
-  assert(train.length && test.length, 'No eligible reference or test structures');
-  assert.equal(keys.size, train.length + test.length);
-  assert.equal(graphs.size, train.length + test.length);
-  console.log({ eligible: records.length, train: train.length, test: test.length, assisted: test.filter(x => x.assisted).length });
-  return { train, test };
-}
-
 function buildIndex(train) {
   const levels = [null, ...Array.from({ length: 4 }, () => Object.create(null))];
   let processed = 0;
@@ -92,7 +24,7 @@ function buildIndex(train) {
     const mol = Molecule.fromMolfile(molfile);
     for (let i = 0; i < mol.getAllAtoms(); i++) mol.setAtomMapNo(i, 0);
     mol.ensureHelperArrays(Molecule.cHelperNeighbours);
-    const ids = mol.getDiastereotopicAtomIDs();
+    const { ids } = carbonEnvironments(mol);
     for (const [pos, ppm] of shifts) {
       const codes = hoseCodes(ids[pos - 1]);
       for (let i = 1; i < codes.length; i++) (levels[i][codes[i]] ??= []).push(ppm);
@@ -134,7 +66,7 @@ function evaluate(test, levels, csvPath) {
       const root = s.atoms[0] - 1;
       const radius = Math.max(...Array.from({length: mol.getAtoms()}, (_, i) => mol.getPathLength(root, i)));
       assert.equal(s.saturated, radius < s.level, id);
-      const old = confidence(s.level, s.observations, s.std, radius <= s.level);
+      const old = confidence(s.level, s.observations, s.std, radius <= s.level, s.atoms.length, s.structures);
       // Every experimental assignment contributes, with equal weight per group.
       const error = mean(measured.map(ppm => Math.abs(s.ppm - ppm)));
       rows.push({ old, rating: s.confidence, saturated: s.saturated, assisted, error });
@@ -154,7 +86,7 @@ function evaluate(test, levels, csvPath) {
   }
   stats('All matched', rows);
   for (const label of ['high', 'medium', 'low']) {
-    stats('Previous ' + label, rows.filter(r => r.old === label));
+    stats('Old radius, same thresholds ' + label, rows.filter(r => r.old === label));
     stats('Current ' + label, rows.filter(r => r.rating === label));
   }
   stats('Changed rating', rows.filter(r => r.old !== r.rating));
@@ -166,5 +98,5 @@ if (!process.argv[2]) throw new Error('Supply nmrshiftdb2withsignals.sd as the f
 const { train, test } = split(process.argv[2]);
 console.log('Shipped index, overlap unknown');
 evaluate(test, JSON.parse(gunzipSync(readFileSync(new URL('../data/nmr/13c.json.gz', import.meta.url)))));
-console.log('Disjoint index, held-out measurements');
+console.log('Disjoint plain HOSE index, historical CDCl3 calibration panel');
 evaluate(test, buildIndex(train), process.argv[3]);

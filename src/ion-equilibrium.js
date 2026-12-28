@@ -20,12 +20,16 @@ export function atPH(model, pH) {
     protonated.forEach((n, k) => { siteFractions[k] += f * n; });
     return f;
   });
-  return { pH, fractions, chargeFractions, siteFractions, meanCharge, logD, dominant: weights.indexOf(max) };
+  const neutralFraction = logD === null ? null : 10 ** (logD - model.logP);
+  const logDWarning = neutralFraction !== null && neutralFraction < 0.01
+    ? 'Less than 1% is uncharged. Predicted logD can be much too low because the model ignores partitioning of charged forms.'
+    : null;
+  return { pH, neutralFraction, logDWarning, fractions, chargeFractions, siteFractions, meanCharge, logD, dominant: weights.indexOf(max) };
 }
 
 export function curve(model) {
   return Array.from({ length: 141 }, (_, i) => {
-    const { pH, meanCharge, chargeFractions, logD } = atPH(model, i / 10);
-    return { pH, meanCharge, chargeFractions, logD };
+    const { pH, meanCharge, chargeFractions, logD, neutralFraction, logDWarning } = atPH(model, i / 10);
+    return { pH, meanCharge, chargeFractions, logD, neutralFraction, logDWarning };
   });
 }

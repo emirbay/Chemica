@@ -14,6 +14,7 @@ const panel = `
   <section>
     <div class="spread"><h2 id="title"></h2><span id="badge" class="badge"></span></div>
     <div id="sites" class="sites"></div>
+    <div id="confidence" hidden></div>
     <p id="estimate" class="msg" hidden></p>
   </section>
   <section>
@@ -46,7 +47,7 @@ const panel = `
   <div class="footer">
     <details><summary>Method and references</summary>
       <p>pKa values are aqueous. For bases they describe the protonated form. The reference match uses the whole neutral parent graph and ignores stereochemistry.</p>
-      <p>Measured constants give successive charge levels. Other sites use independent Henderson–Hasselbalch estimates. pH changes affect the preview only.</p>
+      <p>Reference pKa values describe successive charge levels. For estimates, Chemica uses functional groups and, where supported, a regression fitted to aqueous measurements. Successive losses from the same phosphorus center are ordered. Other estimated sites are independent. Confidence compares one-site estimates with experimental measurements withheld during fitting. The rate describes a group of estimates. pH changes affect the preview only.</p>
       <p>Estimated logD = neutral Wildman–Crippen logP + log₁₀(unionized fraction). The model ignores ionic partitioning, solvent effects and ion pairing. Values can be especially uncertain at high ionization.</p>
       <a id="citation" target="_blank" rel="noopener noreferrer"></a>
     </details>
@@ -116,6 +117,7 @@ function saveCSV(model, charges) {
 // Can be mounted beside a host editor, or inside the editor's own dialog.
 export function mountIonization(host, editor, { pH = 7.4 } = {}) {
   if (!Number.isFinite(pH) || pH < 0 || pH > 14) throw new RangeError('pH must be between 0 and 14.');
+  pH = +pH.toFixed(3);
   const box = document.createElement('div');
   const shadow = box.attachShadow({ mode: 'open' });
   shadow.innerHTML = panel;
@@ -129,7 +131,7 @@ export function mountIonization(host, editor, { pH = 7.4 } = {}) {
   };
   const choose = (value) => {
     if (!Number.isFinite(value)) return;
-    pH = Math.max(0, Math.min(14, value));
+    pH = Math.max(0, Math.min(14, +value.toFixed(3)));
     redraw();
   };
   const redraw = () => {
@@ -139,6 +141,7 @@ export function mountIonization(host, editor, { pH = 7.4 } = {}) {
     if (shadow.activeElement !== get('value')) get('value').value = Number.isInteger(pH*100) ? pH.toFixed(2) : +pH.toFixed(3);
     get('mean').textContent = fixed(now.meanCharge);
     get('dist').textContent = fixed(now.logD);
+    note(get('why'), now.logDWarning || model.issues.find((s) => s.includes('logD')));
     get('part').textContent = fixed(model.logP);
     get('logd').disabled = model.logP === null;
     get('logd').setAttribute('aria-pressed', String(log));
@@ -150,8 +153,10 @@ export function mountIonization(host, editor, { pH = 7.4 } = {}) {
         item.append(dot(q), label(q), node('strong','',percent(now.chargeFractions[q])));
         return item;
       })));
-    const tie = now.fractions.filter((f) => Math.abs(now.fractions[now.dominant] - f) < 1e-10).length > 1;
-    get('status').textContent = tie ? 'Equal leading fractions' : 'Dominant · ' + label(model.forms[now.dominant].charge);
+    // Different protonation states can share one net charge.
+    const peak = Math.max(...Object.values(now.chargeFractions));
+    const leaders = charges.filter((q) => peak - now.chargeFractions[q] < 1e-10);
+    get('status').textContent = leaders.length > 1 ? 'Equal leading fractions' : 'Dominant · ' + label(leaders[0]);
     for (const item of get('forms').children) {
       const i = +item.dataset.index;
       const f = now.fractions[i];
@@ -170,11 +175,26 @@ export function mountIonization(host, editor, { pH = 7.4 } = {}) {
     get('title').textContent = reference?.name || 'Drawn molecule';
     get('badge').textContent = reference ? 'Reference pKa' : 'Estimated pKa';
     get('badge').classList.toggle('estimate', !reference);
+    const confidence = sites[0].confidence;
+    const quality = get('confidence');
+    quality.hidden = !!reference;
+    quality.replaceChildren();
+    if (confidence) {
+      const { level, withinOne, total } = confidence;
+      const name = level[0].toUpperCase() + level.slice(1);
+      quality.append(node('strong', level, name + ' confidence'),
+        node('span', '', `${withinOne} of ${total} calibration estimates in this band were within 1 pKa unit.`));
+    } else if (!reference) {
+      quality.append(node('strong', '', 'Confidence unavailable'),
+        node('span', '', 'This group or combination of sites has no calibrated rating.'));
+    }
     note(get('estimate'), !reference && issues[0]);
-    note(get('why'), issues.find((s) => s.includes('logD')));
     note(get('steps'), issues.filter((s) => s.startsWith('Stepwise') || s.startsWith('Only')).join(' '));
     get('citation').hidden = !reference;
-    if (reference) {
+    if (!reference) {
+      get('citation').removeAttribute('href');
+      get('citation').textContent = '';
+    } else {
       get('citation').href = reference.url;
       get('citation').textContent = reference.citation + ' ↗';
     }
@@ -184,7 +204,7 @@ export function mountIonization(host, editor, { pH = 7.4 } = {}) {
       focus.append(node('span','atom',(site.type === 'acid' ? 'Acid' : 'Base')+' · atom '+site.atom));
       focus.title = 'Select atom ' + site.atom + ' on the drawing';
       focus.onclick = () => editor.setSelection({ atoms: [site.atom] });
-      const number = node('button','pka', (reference && sites.length > 1 ? 'pKa '+(i+1)+'  ·  ' : 'pKa ') +
+      const number = node('button','pka', ((reference || data.method === 'stepwise') && sites.length > 1 ? 'pKa '+(i+1)+'  ·  ' : 'pKa ') +
         (reference ? '' : '≈ ') + (reference ? String(site.pKa) : site.pKa.toFixed(1)));
       number.disabled = site.pKa < 0 || site.pKa > 14;
       number.title = number.disabled ? 'Outside the pH range' : 'Move the pH slider to this pKa';

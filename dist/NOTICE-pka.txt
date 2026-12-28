@@ -1,0 +1,26 @@
+Chemica 0.8.4 · aqueous pKa data and regression coefficients
+
+Adapted from Kamel Mansouri, Neal Cariello, Alexandru Korotcov, Valery
+Tkachenko, Chris Grulke, Catherine Sprankle, David Allen, Warren Casey,
+Nicole Kleinstreuer and Antony Williams, "Open-source QSAR models for pKa
+prediction using multiple machine learning approaches" (2019).
+https://doi.org/10.1186/s13321-019-0384-1
+
+Supplement 1, experimental DataWarrior values and Option 1 partitions
+https://doi.org/10.6084/m9.figshare.9877349.v1
+Supplement 3, DSSTox substance names
+https://doi.org/10.6084/m9.figshare.9877367.v1
+
+The source deposits mark these materials CC BY + CC0.
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Chemica selected single-site records, removed repeated connectivities,
+standardized structures and matched substance names. Its regression
+coefficients were fitted on a subset of the training partition. Source
+IDs refer to the "Molecule name" column of the Option 1 CSV files.
+Neither the authors nor their institutions endorse Chemica.
+
+Entries marked DW use the numeric source ID where a verified name was
+unavailable. The 55 separately curated compounds use individual citations.
+See test/pka-0.8.4.md in the Chemica repository for methods and results.

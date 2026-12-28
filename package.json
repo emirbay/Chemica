@@ -1,6 +1,6 @@
 {
   "name": "chemica",
-  "version": "0.8.2",
+  "version": "0.8.4",
   "private": true,
   "type": "module",
   "description": "Embeddable chemical structure editor with a Marvin JS compatible API",
@@ -9,6 +9,8 @@
     "start": "node serve.mjs",
     "test": "python3 test/api.py",
     "build:apex": "node apex_plugin/build-plugin.mjs",
+    "test:pka": "python3 test/fit-pka.py --check && python3 test/pka-benchmark.py",
+    "test:logd": "python3 test/logd-benchmark.py",
     "test:ionization": "python3 test/ionization.py",
     "test:nmr": "node test/nmr-model.mjs && python3 test/nmr.py",
     "test:nmr-benchmark": "python3 test/nmr-benchmark.py",

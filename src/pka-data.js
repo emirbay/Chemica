@@ -1,6 +1,20 @@
+import aqueous from './pka-aqueous.json' with { type: 'json' };
+
 // Selected aqueous macroscopic dissociation constants. For bases, pKa refers to BH+.
 // Sorted by proton loss. The SMILES field is used to build the matching index offline.
 export const sources = {
+  "poly": [
+    "Gdańsk University of Technology · Polyprotic acids, 25 °C",
+    "https://chem.pg.edu.pl/documents/175289/4237217/8Materialy%20pomocnicze%20do%20wykladow_Polyprotic%20acids%20and%20bases.pdf#page=1"
+  ],
+  "constants": [
+    "Dissociation constants of organic acids and bases",
+    "https://www.elch.chem.msu.ru/rus/fnm/tables.pdf"
+  ],
+  "diamines": [
+    "Yakugaku Zasshi 99 (1979) · Dissociation constants of amines, p. 480",
+    "https://doi.org/10.1248/yakushi1947.99.5_476"
+  ],
   "acid": [
     "Acid dissociation constants at 25 °C · Introductory Chemistry",
     "https://courses.lumenlearning.com/suny-introductorychemistry/back-matter/appendix-selected-acid-dissociation-constants-at-25c-2/"
@@ -31,7 +45,18 @@ export const sources = {
   ]
 };
 
-export const references = [
+export const legacy = [
+  ["Glutaric acid","O=C(O)CCCC(=O)O","poly",4.34,5.43],
+  ["Adipic acid","O=C(O)CCCCC(=O)O","poly",4.42,5.42],
+  ["Phthalic acid","O=C(O)c1ccccc1C(=O)O","poly",2.95,5.41],
+  ["Citric acid","OC(=O)CC(O)(CC(=O)O)C(=O)O","poly",3.13,4.761,6.396],
+  ["Phosphoric acid","OP(=O)(O)O","poly",2.148,7.199,12.35],
+  ["Malonic acid","OC(=O)CC(=O)O","constants",2.85,5.70],
+  ["Malic acid","OC(=O)CC(O)C(=O)O","constants",3.40,5.11],
+  ["Terephthalic acid","O=C(O)c1ccc(C(=O)O)cc1","constants",3.54,4.34],
+  ["Salicylic acid","O=C(O)c1ccccc1O","constants",2.98,13.6],
+  ["Ethylenediamine","NCCN","diamines",6.86,9.92],
+  ["Piperazine","N1CCNCC1","diamines",5.33,9.73],
   ["Acetic acid","CC(=O)O","carboxyl",4.76],
   ["Aspirin","CC(=O)Oc1ccccc1C(=O)O","asa",3.49],
   ["Benzoic acid","O=C(O)c1ccccc1","acid",4.204],
@@ -77,3 +102,11 @@ export const references = [
   ["Aspartic acid","N[C@@H](CC(=O)O)C(=O)O","amino",1.88,3.65,9.6],
   ["Glutamic acid","N[C@@H](CCC(=O)O)C(=O)O","amino",2.19,4.25,9.67],
 ].map(([name, smiles, source, ...pKa]) => ({ name, smiles, pKa, citation: sources[source][0], url: sources[source][1] }));
+
+// Mansouri et al. (2019), Option 1 training files. The numeric ID is the
+// "Molecule name" column. See data/pka/NOTICE.txt for attribution.
+export const references = legacy.concat(aqueous.map(({ name, smiles, pKa, ...record }) => ({
+  name, smiles, pKa: [pKa], ...record,
+  citation: `Mansouri et al. (2019) · ${record.type === 'acid' ? 'acidic' : 'basic'} tr ${record.id} · ${record.temperature} °C`,
+  url: 'https://doi.org/10.6084/m9.figshare.9877349.v1',
+})));

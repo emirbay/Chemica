@@ -3,7 +3,7 @@ export const panelStyle = `
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 h2,h3,p{margin:0}
-h2{font-size:23px;letter-spacing:-.55px;line-height:1.22}
+h2{overflow-wrap:anywhere;font-size:23px;letter-spacing:-.55px;line-height:1.22}
 h3{font-size:14px;font-weight:650}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
@@ -26,6 +26,11 @@ section+section,.footer{border-top:1px solid var(--line)}
 .pka,.preset,.csv{padding:4px 9px;border-radius:6px;background:#f0f5ff;color:#174eac;font-size:12px;font-weight:600;white-space:nowrap}
 .pka:hover,.preset:hover,.csv:hover{background:#deeaff}
 .pka:disabled{color:var(--soft);background:#edf1f5}
+#confidence{display:flex;flex-wrap:wrap;gap:3px 9px;align-items:baseline;margin-top:10px;font-size:12px;color:var(--soft)}
+#confidence strong{font-weight:600;color:#455a70}
+#confidence .high{color:#006452}
+#confidence .medium{color:#1854a7}
+#confidence .low{color:#983e10}
 .msg{color:#82500e;font-size:12.5px;margin:8px 0}
 .tools{gap:6px}
 .field{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:620}

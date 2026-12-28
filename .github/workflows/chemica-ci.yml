@@ -50,7 +50,10 @@ jobs:
       - name: Ionization and pKa
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 5
-        run: npm run test:ionization
+        run: |
+          npm run test:ionization
+          npm run test:pka
+          npm run test:logd
       - name: Editor API and browser tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 8

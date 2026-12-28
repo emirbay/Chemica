@@ -69,6 +69,7 @@ dialog::backdrop{background:#142e4070;backdrop-filter:blur(2px)}
 #search{width:100%}
 #entries{padding:0 20px 12px}
 .record{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:16px;padding:11px 0;border-bottom:1px solid var(--border)}
+.record>div{min-width:0;overflow-wrap:anywhere}
 .record small{display:block;font:12px/1.6 ui-monospace,monospace;color:var(--low);overflow-wrap:anywhere}
 .record strong{font-variant-numeric:tabular-nums;font-weight:550}
 .record a{font-size:12px}
@@ -126,7 +127,7 @@ dialog::backdrop{background:#142e4070;backdrop-filter:blur(2px)}
 <dialog id="refs" aria-labelledby="heading">
 <div id="catalog"><div class="bar"><h2 id="heading">pKa library</h2><button id="close">Close</button></div>
 <p id="note"></p>
-<input type="search" id="search" placeholder="Search compounds or SMILES" aria-label="Search pKa references" autofocus></div>
+<input type="search" id="search" placeholder="Search by name, SMILES, group or source ID" aria-label="Search pKa references" autofocus></div>
 <div id="entries"></div>
 </dialog>
 <script>
@@ -268,11 +269,12 @@ async function start() {
   id('set').onclick = () => load(id('text').value, null);
 
   const references = await editor.getPkaReferences();
-  id('note').textContent = references.length + ' compounds · Aqueous pKa values in proton-loss order. Load replaces the drawing.';
+  const note = id('note');
   const entries = references.sort((a, b) => a.name.localeCompare(b.name));
   function search() {
     const q = id('search').value.trim().toLowerCase();
-    const rows = entries.filter((e) => [e.name, e.smiles].some((s) => s.toLowerCase().includes(q)));
+    const rows = entries.filter((e) => [e.name, e.smiles, e.family || '', String(e.id || '')].some((s) => s.toLowerCase().includes(q)));
+    note.textContent = (q ? rows.length + ' of ' : '') + entries.length + ' compounds · Aqueous pKa in proton-loss order. Load replaces the drawing.';
     const items = id('entries');
     items.replaceChildren();
     if (!rows.length) items.textContent = 'No reference found.';

@@ -3,13 +3,13 @@
 Chemica is a browser-based chemical structure editor designed for seamless integration into web applications. It enables users to draw, edit, visualize, import, and export molecular structures and chemical reactions.
 
 Built on Ketcher and Indigo WebAssembly, Chemica performs chemistry operations directly in the browser without requiring external chemistry services. It provides a JavaScript API compatible with common Marvin JS workflows and dedicated Oracle APEX plug-ins.
-The drawing engine is [Ketcher](https://github.com/epam/ketcher) with Indigo (Apache 2.0). 
+The drawing engine is [Ketcher](https://github.com/epam/ketcher) with Indigo (Apache 2.0).
 
 ## Ionization and pKa
 
-Use **Calculated Values** → **Ionization & pKa** in the editor or open [the Ionization & pKa tab of the demo](demo/index.html#ionization) on your local server. The panel detects acidic and basic groups, distinguishes 44 reference compounds from estimates and previews protonation, charge distribution and predicted logD across pH 0–14. All calculations run in the browser.
+Use **Calculated Values** → **Ionization & pKa** in the editor or open [the Ionization & pKa tab of the demo](demo/index.html#ionization) on your local server. The panel detects acidic and basic groups, distinguishes 1,030 reference compounds from estimates and previews protonation, charge distribution and predicted logD across pH 0–14. All calculations run in the browser.
 
-See the [integration guide and model limitations](IONIZATION.md) for the JavaScript API, reference sources and tests.
+**[Version 0.8.4](CHANGELOG.md)** adds confidence ratings for fitted estimates, ordered proton losses on phosphate groups and a logD warning when less than 1% of a compound is uncharged. Mean absolute pKa error was 0.426 units on 256 compounds shared with the 0.8.3 benchmark and 0.516 on 95 additional compounds. See the [experimental validation report](test/pka-0.8.4.md) for results and limitations, or the [integration guide](IONIZATION.md) to add the panel to a web app.
 
 ## ¹³C NMR
 
@@ -254,6 +254,8 @@ python3 -m playwright install chromium
 npm run test:lock                          # lockfile covers macOS, Windows, Linux
 npm test                                   # API, buttons and round trips
 npm run test:ionization                   # pKa, protonation, charts and panel
+npm run test:pka                          # 352 pKa measurements and historical comparison
+npm run test:logd                         # 231 experimental shake-flask measurements
 npm run test:nmr                          # HOSE model and browser panel
 npm run test:nmr-benchmark                # 29 reference shifts and a survey of 40 drawings
 npm run test:nmr-ions                     # 221 withheld net ions

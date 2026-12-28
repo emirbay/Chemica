@@ -9,6 +9,19 @@ For APEX 24.1 or later.
 
 Status: the files were checked with a PL/SQL grammar and against real APEX exports, and the page code was tested in a browser with a stand-in for APEX. **They have not yet been imported into a real APEX instance.** Import them into a test application first.
 
+## Limits
+
+A page item holds the structure as text, up to 32,767 characters, which is the
+VARCHAR2 limit for APEX session state. The editor accepts at most 300 atoms, and
+even a 290-atom chain stays inside that limit in every format the plug-in
+writes: 16 KB as MOL V3000, 27 KB as MOL V2000 and 32 KB as MRV. Ordinary
+molecules are far smaller, around 1 to 2 KB. Choose MOL V3000 rather than MRV if
+your structures are unusually large.
+
+The plug-in does not use CLOB session state. Do not tick **Session State
+Supports CLOB** on it: the value is read from the VARCHAR2 field, so a CLOB item
+would arrive empty.
+
 ## Install
 
 1. Copy the contents of `../dist` to your web server so that `/chemica/chemica.js` opens in the browser, on the same domain as APEX. The library is not inside the plug-ins because it is about 21 MB.

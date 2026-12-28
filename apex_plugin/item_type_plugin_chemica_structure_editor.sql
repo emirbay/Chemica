@@ -90,15 +90,12 @@ wwv_flow_imp_shared.create_plugin(
 '    l_toolbars    varchar2(100)   := nvl(p_item.attribute_06, ''standard'');',
 '    l_hide        varchar2(4000)  := p_item.attribute_07;',
 '    l_id          varchar2(4000)  := apex_escape.html_attribute(p_item.name);',
-'    l_value       clob;',
+'    -- The plug-in does not declare the "Session State Supports CLOB" standard',
+'    -- attribute, so the item is a VARCHAR2 one and the whole value arrives here.',
+'    -- t_item_render_param.clob_value is not read: it is absent on some APEX',
+'    -- 24.1 instances, where naming it stops the plug-in compiling.',
+'    l_value       clob            := to_clob(p_param.value);',
 'begin',
-'    -- Page item "Session State > Data Type" decides which of the two is filled',
-'    if p_param.clob_value is not null then',
-'        l_value := p_param.clob_value;',
-'    elsif p_param.value is not null then',
-'        l_value := to_clob(p_param.value);',
-'    end if;',
-'',
 '    if p_param.is_readonly or p_param.is_printer_friendly then',
 '        -- Read only: a picture. The value is not submitted.',
 '        sys.htp.prn(''<span id="'' || l_id || ''_DISPLAY" class="chemica-image" data-width="400" data-height="'' || least(l_height, 300)',
@@ -138,7 +135,7 @@ wwv_flow_imp_shared.create_plugin(
 ,p_substitute_attributes=>true
 ,p_subscribe_plugin_settings=>true
 ,p_help_text=>'Draw and edit chemical structures and reactions. The Chemica library folder must be available on the web server.'
-,p_version_identifier=>'0.8.1'
+,p_version_identifier=>'0.8.2'
 ,p_files_version=>3
 );
 wwv_flow_imp_shared.create_plugin_attribute(

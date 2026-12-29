@@ -103,7 +103,7 @@ dialog::backdrop{background:#142e4070;backdrop-filter:blur(2px)}
 <button type="button" role="tab" id="tab-check" aria-controls="panel-check">Check<b id="count"></b></button>
 <button type="button" role="tab" id="tab-properties" aria-controls="panel-properties">Properties</button>
 <button type="button" role="tab" id="tab-ionization" aria-controls="panel-ionization">Ionization &amp; pKa</button>
-<button type="button" role="tab" id="tab-nmr" aria-controls="panel-nmr">¹³C NMR</button>
+<button type="button" role="tab" id="tab-nmr" aria-controls="panel-nmr">NMR</button>
 </div>
 <div role="tabpanel" id="panel-text" aria-labelledby="tab-text" class="pad">
 <div class="row"><select id="format" aria-label="Format"></select><button type="button" id="get">Get structure</button><button type="button" id="set">Set structure</button></div>
@@ -171,7 +171,7 @@ async function start() {
   id('format').replaceChildren(...exportFormats.filter((f) => !/png|jpeg/.test(f)).map((f) => new Option(f, f, f === 'mol', f === 'mol')));
   const panel = Chemica.mountIonization(id('analysis'), editor, { pH: 4.0 });
 
-  let nmr;
+  let nmr, nucleus = '13C', solvent = 'all';
   let active = 'text', typed = false, turn = 0;
   const fresh = (mine) => mine === turn;
   const views = {
@@ -214,7 +214,7 @@ async function start() {
     ionization() { panel.refresh(); },
     nmr() {
       // The mounted panel follows molchange itself and loads its data on demand.
-      nmr ??= Chemica.mountNMR(id('panel-nmr'), editor);
+      nmr ??= Chemica.mountNMR(id('panel-nmr'), editor, { nucleus, solvent });
     },
   };
   async function update() {
@@ -235,6 +235,8 @@ async function start() {
       id('panel-' + t).hidden = t !== active;
     }
     if (active !== 'nmr' && nmr) {
+      nucleus = nmr.getNucleus();
+      solvent = nmr.getSolvent();
       nmr.destroy();
       nmr = null;
     }

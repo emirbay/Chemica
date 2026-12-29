@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   test:
-    name: Editor, APEX, ionization and ¹³C NMR
+    name: Editor, APEX, ionization and NMR
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -41,6 +41,15 @@ jobs:
         run: |
           npm run test:nmr
           npm run test:nmr-benchmark
+      - name: ¹H NMR model, browser, external comparisons and held-out assignments
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          npm run test:proton
+          npm run test:proton-literature
+          npm run test:proton-experimental
+          npm run test:proton-experimental -- --solvents
+          npm run test:proton-experimental -- --fresh
       - name: Check 5,000 assigned ¹³C spectra and 221 net ions
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 10

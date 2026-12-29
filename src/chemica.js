@@ -8,7 +8,7 @@
  * The Marvin JS global names (ChemaxonMarvinJs, MarvinJSUtil) are provided as
  * aliases so existing pages keep working, unless the real ones are present.
  */
-import { mountNMR as mountCarbonPanel } from './nmr-panel.js';
+import { mountNMR as mountNMRPanel } from './nmr-panel.js';
 import { mountIonization } from './ion-panel.js';
 export { mountIonization };
 
@@ -30,8 +30,8 @@ const BASE = own
 const HOW = 'Pass the address of the folder that holds the contents of "dist", for example createEditor(element, "/chemica/") or <chemica-editor base="/chemica/">.';
 const TIMEOUT = 60000;
 
-export function mountNMR(host, editor) {
-  return mountCarbonPanel(host, editor, BASE);
+export function mountNMR(host, editor, options) {
+  return mountNMRPanel(host, editor, BASE, options);
 }
 
 const PROXIED = [

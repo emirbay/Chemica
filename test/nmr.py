@@ -48,7 +48,8 @@ with sync_playwright() as pw:
 
     for smi in ['O', '*CC', 'CC.[Cl-]', 'CCO>>CC=O', 'C[CH2]', 'C[SiH2]B']:
         assert 'error' in predict(smi), smi
-    assert js("()=>e.predictNMR({nucleus:'1H'}).then(()=>false,()=>true)")
+    js("()=>e.importStructure('smiles','CCO')")
+    assert js("()=>e.predictNMR({nucleus:'19F'}).then(()=>'',e=>e.message)").startswith("Choose ¹³C or ¹H")
     for smi in ['[C]', '[13C]']:
         assert 'zero-valence' in predict(smi).get('error', ''), smi
         assert js("()=>e.exportStructure('smiles')") == smi

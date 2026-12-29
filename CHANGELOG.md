@@ -1,5 +1,22 @@
 # Chemica release notes
 
+## 0.9.1 · Proton NMR references and solvents
+
+- The ¹H index now covers **3,950 structures** and 27,169 assigned carbon sites. The revised lookup considers bond types, hydrogen counts and ring sizes at the edge of the local environment.
+- In the NMR tab select **¹H Proton** and choose a solvent. Rows indicate when the estimate uses pooled data. The API and CSV also record the solvent and support for each CH₂ separation. See the [integration guide](NMR.md).
+- **Pair** means either proton on that carbon could be responsible for the higher shift. **Tied** means the model has insufficient evidence to separate the two. Equivalent protons still share a row.
+- On the original 86 structures, 572 of 574 targets had estimates. Mean absolute error fell from 0.316 to 0.247 ppm. The model returned distinct estimates for 69 of 72 reported CH₂ pairs. The [validation report](test/proton-0.9.1.md) includes 300 additional structures and two external comparisons.
+- Deploy the complete `dist/` folder and refresh caches. The ¹H worker now reads a version 2 index. ¹³C remains the default nucleus. All solvents remain pooled unless a solvent is selected.
+
+## 0.9.0 · Proton NMR
+
+The **NMR** tab now switches between ¹³C and ¹H on the same drawing. Proton results include expected hydrogen counts, predicted chemical shifts, linked atoms, confidence ratings and a separate CSV. The browser downloads the ¹H index when first needed. Existing calls continue to use ¹³C.
+
+- **Try it.** Load ethanol and choose **¹H Proton**. The two predicted shifts account for five carbon-bound protons. The OH proton is listed separately. ²H and ³H are excluded from the count.
+- **Use it in an app.** Pass `{ nucleus: '1H' }` to `editor.predictNMR` or as the third argument of `Chemica.mountNMR`. Deploy the complete `dist/` folder including `nmr/1h.json.gz`, the updated worker and notices. See the [NMR guide](NMR.md).
+- **Limits.** The first ¹H model supports one molecule with no formal charges and at most 40 non-hydrogen atoms. Counts reflect the structure. The display omits coupling and splitting. Distinct protons on one carbon can receive the same estimate and share one stick.
+- **Results.** On 86 held-out structures the model returned 569 of 574 numerical targets with a mean absolute error of 0.316 ppm. Counting each of the 72 tied pairs only once gives 497 of 574. See the [validation report](test/proton-0.9.0.md) for scoring, sources and a separate ten-site comparison.
+
 ## 0.8.4 · Ionization and pKa
 
 This release expands the reference library from 317 to **1,030 compounds** and adds confidence information to fitted pKa estimates. It runs in the existing **Ionization & pKa** panel in the browser.

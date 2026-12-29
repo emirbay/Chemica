@@ -11,6 +11,16 @@ button:hover{background:#eff6ff}
 button:disabled{cursor:default;color:#8899a4;background:#fff}
 :focus-visible{outline:3px solid #8abbff;outline-offset:-2px}
 section,.foot,#status{padding:16px 18px}
+#nucleus{display:flex;gap:3px;margin:14px 18px 0;padding:3px;background:#eff3f8;border-radius:9px}
+#nucleus label{flex:1;position:relative;cursor:pointer;text-align:center}
+#nucleus input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+#nucleus span{display:block;padding:6px 5px;border-radius:7px;font-size:14px;font-weight:600;color:var(--low)}
+#nucleus input:checked+span{color:var(--blue);background:#fff;box-shadow:0 1px 4px #18385426}
+#nucleus input:focus-visible+span{outline:2px solid var(--blue)}
+#conditions{margin:12px 18px 0;font-size:13px;font-weight:550}
+#solvent{font:inherit;font-weight:500;border:1px solid #cddae4;border-radius:6px;color:inherit;background:white;padding:6px 9px;min-width:140px;cursor:pointer}
+#solvent-summary{color:#28598f}
+.solvent-used{grid-column:1/-1;font-size:11.5px;color:var(--low)}
 #status{min-height:180px;color:var(--low);line-height:1.6}
 #retry{display:block;margin-top:12px}
 .spread,.tools,.heading,.key,.type{display:flex;align-items:center;gap:7px}
@@ -64,6 +74,19 @@ i{display:inline-block;height:9px;width:9px;border-radius:50%;background:var(--t
 summary{font-weight:550;font-size:13px}
 .foot p{margin-top:7px}
 .foot a{text-decoration:underline;text-underline-offset:2px}
+.proton .grid{grid-template-columns:1fr .88fr minmax(0,1fr) .81fr .75fr 78px .72fr .78fr;gap:5px}
+.proton .count{text-align:center;font-weight:600}
+.proton #legend{flex-wrap:wrap}
+.proton .pair{display:block;font-size:10px;color:#694396;font-weight:550}
+.proton .unresolved{display:block;font-size:10px;color:#8d530c;font-weight:500}
+.proton #rows button[data-status="exchangeable"] .rating{background:#f1eef9;color:#60468a}
+@container (max-width:535px){
+  .proton .grid{grid-template-columns:.98fr .93fr minmax(0,1fr) .82fr .76fr 74px}
+  .proton .head .stats{display:none}
+  .proton .stats{grid-column:1/-1;display:flex;gap:14px;color:var(--low);font-size:11.5px}
+  .proton .stats>span>span{display:inline}
+  .proton .rating.missing+.stats{display:none}
+}
 @container (max-width:440px){
   .grid{grid-template-columns:1fr .82fr minmax(0,1.2fr) .76fr 72px;gap:4px}
   .head .stats{display:none}
@@ -73,6 +96,12 @@ summary{font-weight:550;font-size:13px}
 }
 @container (max-width:390px){
   #support{padding-inline:11px}
+  #conditions{margin:10px 11px 0}
+  #nucleus{margin:10px 11px 0}
+  .proton .grid{grid-template-columns:1fr 1fr minmax(0,.95fr) 36px 32px 65px;gap:3px;font-size:11.5px}
+  .proton .rating{font-size:10.5px;padding-inline:4px}
+  .proton .grid .type i{display:none}
+  .proton .head{font-size:10.5px}
   section,.foot,#status{padding:13px 11px}
   h2{font-size:19px}
   .grid{font-size:12px;gap:5px;padding:8px 11px}

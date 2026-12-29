@@ -1,8 +1,55 @@
-# Chemica · ¹³C NMR
+# Chemica · ¹H and ¹³C NMR
 
-Run `npm start` and open [the NMR tab](http://127.0.0.1:8080/demo/index.html#nmr). It uses the same drawing as the other tabs. Try **Acetone** for equivalent methyl groups, **Benzene** for six equivalent carbons and **Aspirin** for closely spaced aromatic peaks.
+Run `npm start` and open [the NMR tab](http://127.0.0.1:8080/demo/index.html#nmr). Select **¹H Proton** or **¹³C Carbon** above the results. The demo remembers the selection while you switch tabs. Both nuclei use the same drawing. Try **Acetone** for equivalent methyl groups, **Benzene** for six equivalent carbons and **Aspirin** for closely spaced aromatic peaks.
 
-## Interpretation
+## ¹H proton shifts
+
+Load **Ethanol** and select **¹H Proton**. The CH₃ and CH₂ rows show the two predicted shifts. **Count** gives 3H and 2H. The OH row carries one exchangeable proton and no shift. Choose a row to locate the parent atoms, or select an atom to highlight all its assignments. Drag across a region of the descending ppm scale to zoom. **Full range** restores the axis.
+
+- **Count** is the expected number of ¹H nuclei across the equivalent sites in that row. Stick heights are uniform. The diagram does not simulate integration areas, multiplets, coupling constants or line widths.
+- **Pair** marks two estimated shifts from one CH₂ environment. For example, `C=CCl` has two 1H rows on its terminal carbon. Select either row to locate that carbon. The model cannot tell which hydrogen gives the higher shift. These are distinct chemical shifts, and the model omits scalar coupling.
+- **Tied** marks distinct protons on the same carbon with insufficient support for a separation. They share a stick and retain individual rows. Equal estimates alone do not establish chemical equivalence.
+- **Exchange** marks N–H, O–H and S–H groups. Their observed shifts depend on sample conditions. The model counts them separately and omits their shifts. **No match** marks groups without reference support. A blank ppm in either case means unavailable.
+- Explicit and implicit hydrogen contribute once. ²H and ³H remain attached but do not count as ¹H. Try `[2H]CO` for two carbon-bound protons and one OH, or `[2H]C(Cl)(Cl)Cl` for no observable ¹H. ¹³C labels are treated as ordinary carbon. Isotope effects are outside the model.
+
+The predictor accepts a single connected organic molecule with no formal charges, up to 40 non-hydrogen atoms and 300 drawn atoms. It rejects salts, charged sites, reactions, queries, radicals and unsupported elements. It never adjusts the drawing to the pH slider. The model estimates **carbon-bound** ¹H only. Field, concentration, temperature and pH effects are outside the model.
+
+### Selecting a solvent
+
+**All solvents** pools the available records, including those without reported conditions. Select CDCl₃, DMSO-d₆, D₂O, CD₃OD, acetone-d₆ or CCl₄ to use that solvent where at least three training structures match the same environment. For ethanol in D₂O, the CH₂ estimate uses D₂O records while CH₃ falls back to pooled data. The label **Pooled** identifies the fallback. On the 86-structure panel, solvent selection had little effect on average error.
+
+For a CH₂ pair, the summary counts the source of the midpoint. Each row also shows the source of the separation. The two sources can differ.
+
+### How a proton estimate is made
+
+Chemica maps a copy of the drawing, expands H and groups protons using OpenChemLib diastereotopic identifiers. It tries a bond pattern and a HOSE code at level 5, then at level 4. Level 3 uses the parent carbon and neighboring atoms. Bond patterns preserve ring sizes, hydrogen counts and bond types at the boundary. The worker takes a median across structures. **Refs** counts the structures and **SD** shows the spread of their shifts in ppm.
+
+For a pair, these statistics refer to the midpoint. At least three different structures with paired measurements must support the estimated separation. The two weakest fallback patterns cannot supply a separation. The [validation report](test/proton-0.9.1.md) explains the structure filters, confidence bands and performance on published measurements.
+
+Low covers level 3 for the shift or separation, unresolved pairs, a single structure or SD above 0.45 ppm. High requires level 5, at least three structures, SD up to 0.25 ppm and no flagged ambiguity. Unordered pairs are capped at Medium. Other matches are Medium. The bands describe support across similar environments. A single result can have a larger error.
+
+### Using ¹H in a web app
+
+```js
+await editor.importStructure('smiles', 'CCO');
+const result = await editor.predictNMR({ nucleus: '1H', solvent: 'D2O' });
+if (result) {
+  console.log(result.protonCount, result.signals, result.exchangeable, result.unmatched);
+}
+const panel = Chemica.mountNMR(document.getElementById('spectrum'), editor, { nucleus: '1H' });
+panel.setSolvent('D2O');
+console.log(panel.getNucleus(), panel.getSolvent());
+panel.setNucleus('13C');
+// Call panel.destroy() before removing the host.
+```
+
+The API returns `null` for a blank drawing. Unsupported inputs reject with a message. The result separates `signals`, `unmatched` and `exchangeable`. Add their `count` values to recover `protonCount`. Each row has an `id` within the result, one-based parent `atoms`, any explicit `hydrogens`, `type`, `status`, `exchangeable` and `unresolved`. Use `id` to distinguish rows sharing the same parent. Predicted rows add `ppm`, `level`, `refined`, `observations`, `structures`, `std` and `confidence`. The result also carries `warnings`, `deuterated`, `tritiated` and `ambiguousStereo`. The panel's `chemica-1h.csv` keeps all rows. Unavailable shifts, confidence and statistics are blank.
+
+Use `all` (default), `CDCl3`, `DMSO-d6`, `D2O`, `CD3OD`, `acetone-d6` or `CCl4` for `solvent`. The same options work in `Chemica.mountNMR`. An invalid ¹H solvent rejects the request. The response includes the requested `solvent` and the number of predicted rows with a specific solvent match in `solventMatches`. Each predicted row has `solventUsed`, with `all` for pooled estimates.
+
+Rows with `unordered: true` include `pairGap` in ppm, `pairStructures`, `pairLevel` and `pairSolvent`. When a pair has explicit H atoms, both rows list the same candidate H indices. Use `count` for integration. The CSV adds `requested_solvent`, `solvent_used`, `unordered_pair`, `pair_gap_ppm`, `pair_structures`, `pair_level` and `pair_solvent`.
+
+## ¹³C carbon shifts
 
 The spectrum shows predicted chemical shifts in parts per million (ppm). The axis decreases from left to right. Sticks have equal height. The chart does not model measured intensities, solvent peaks, coupling, line broadening or splitting. Choose a row to select the corresponding atoms. A peak shared by several groups selects all those groups. Drag to zoom, use the plus and minus buttons to zoom around the selected signal, or choose **Full range**.
 
@@ -73,7 +120,7 @@ Five further comparisons use assigned BMRB shifts in D₂O at pH 7.4 and 298 K, 
 
 The complete drawing must match after explicit hydrogen removal, with the same formal charges. Deuterated drawings skip these comparisons. An isolated bracket carbon such as `[13C]` keeps zero valence on import and is outside the model. Ordinary methane and `[13CH4]` remain distinct from isolated carbon.
 
-## JavaScript API
+### ¹³C JavaScript API
 
 ```js
 const result = await editor.predictNMR({ nucleus: '13C' });
@@ -93,11 +140,11 @@ The result also includes `ambiguousStereo`. Each signal has `refined` and `struc
 
 Use one connected organic molecule with up to 300 drawn atoms. The supported elements are H, C, N, O, F, Si, P, S, Cl, Br and I. Unsupported nuclei, disconnected fragments, reactions, queries, radicals, unsupported isotopes or elements, special bonds, impossible valences and carbon-free inputs reject with a message.
 
-`Chemica.mountNMR(element, editor)` creates a live panel that follows drawing and selection changes. The returned controller exposes `refresh()` and `destroy()`. Module users can import `mountNMR` from `chemica.mjs`. The demo mounts the panel only when the tab is open. The first valid request starts a local Web Worker. The worker caches the reference index for subsequent drawings until the editor frame is closed or reloaded. Molecules stay in the browser.
+`Chemica.mountNMR(element, editor)` creates a live panel that follows drawing and selection changes. The returned controller exposes `getNucleus()`, `setNucleus(value)`, `getSolvent()`, `setSolvent(value)`, `refresh()` and `destroy()`. Both the panel and `predictNMR()` default to `13C`. Module users can import `mountNMR` from `chemica.mjs`. The demo mounts the panel only when the tab is open. Each nucleus starts its own local Web Worker on its first valid request and caches its reference index until the editor frame is closed or reloaded. Molecules stay in the browser.
 
 ## Deployment and data
 
-Serve the full `dist/` tree over HTTP(S). Keep `nmr/worker.js`, `nmr/13c.json.gz` and the accompanying notices beside the rest of the distribution. Serve the worker as JavaScript. The index is gzip-compressed JSON, approximately 6.9 MB. Recent browsers support the required module workers and `DecompressionStream`. The worker can also read an index already decompressed by the web server.
+Serve the full `dist/` tree over HTTP(S). Keep `nmr/worker.js`, `nmr/13c.json.gz`, `nmr/1h.json.gz` and the accompanying notices beside the rest of the distribution. Serve the worker as JavaScript. The indexes are gzip-compressed JSON. The ¹³C file is approximately 6.9 MB and the [¹H index](data/nmr/1h.json.gz) is about 644 KiB. Deploy the worker and the version 2 proton index together. Recent browsers support the required module workers and `DecompressionStream`. The worker can also read an index already decompressed by the web server.
 
 The worker uses OpenChemLib and a carbon-only adaptation of [nmr-predictor 1.2.0](https://www.npmjs.com/package/nmr-predictor) with the [cheminfo carbon index](https://raw.githubusercontent.com/cheminfo-js/spectra/master/packages/nmr-predictor/data/nmrshiftdb2-13c.json). The packed [reference data](data/nmr/13c.json.gz) contain 357,057 ordinary and 13,234 refined HOSE entries from [nmrshiftdb2](https://nmrshiftdb.nmr.uni-koeln.de/portal) and are distributed under the [nmrshiftdb2 Database License](data/nmr/LICENSE-nmrshiftdb2.txt). Retain the attribution, license and access to the data when redistributing this feature. Review section 4.5 before integrating the predictor into another application. See the [notice](data/nmr/NOTICE.txt) for provenance.
 
@@ -107,9 +154,12 @@ The checked-in data support offline builds once dependencies are installed. The 
 
 Run `npm ci` and `npm run build` first. The browser tests use Python Playwright and Chromium.
 
+- `npm run test:proton` checks grouping, explicit H, isotopes, ten BMRB comparisons, API compatibility, downloads, linked selection, mobile layout and recovery after a failed load.
+- `npm run test:proton-literature` checks 22 sites in two solvents against [Gottlieb et al., Table 1](https://research.cbc.osu.edu/mcgrier.1/wp-content/uploads/2014/12/nmr-shifts.pdf#page=2).
+- `npm run test:proton-experimental` scores the original 86 structures. Append `-- --solvents` to request the recorded solvent or `-- --fresh` to test 300 additional structures. See [¹H results and reproduction](test/proton-0.9.1.md).
 - `npm run test:nmr` decodes real HOSE fragments to check coverage at levels 2–5, then tests assignments, deuterium, charges, confidence, loading, selection and CSV in the browser.
 - `npm run test:nmr-benchmark -- --csv benchmark.csv` checks 29 assigned shifts from [Gottlieb et al., Table 2](https://research.cbc.osu.edu/mcgrier.1/wp-content/uploads/2014/12/nmr-shifts.pdf#page=3) and surveys 40 drawings. Both sets are in [the benchmark script](test/nmr-benchmark.py). Omit the CSV option for a console report.
 - `npm run test:nmr-experimental` evaluates the worker model with a separate reference index excluding 5,000 test molecules. `npm run test:nmr-ions` runs the independent 221-ion check. Both use pinned local data.
 - `npm run test:nmr-holdout -- /path/to/nmrshiftdb2withsignals.sd holdout.csv` retains the earlier 615-structure comparison with plain HOSE. This is now a calibration set. The optional CSV path records the rebuilt index's results.
 
-See the [current report](test/nmr-0.8.2.md) or [historical 0.8.1 results](test/nmr-verification.md).
+See the [current ¹³C report](test/nmr-0.8.2.md) or [historical 0.8.1 results](test/nmr-verification.md).

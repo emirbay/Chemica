@@ -11,22 +11,27 @@ Use **Calculated Values** → **Ionization & pKa** in the editor or open [the Io
 
 **[Version 0.8.4](CHANGELOG.md)** adds confidence ratings for fitted estimates, ordered proton losses on phosphate groups and a logD warning when less than 1% of a compound is uncharged. Mean absolute pKa error was 0.426 units on 256 compounds shared with the 0.8.3 benchmark and 0.516 on 95 additional compounds. See the [experimental validation report](test/pka-0.8.4.md) for results and limitations, or the [integration guide](IONIZATION.md) to add the panel to a web app.
 
-## ¹³C NMR
+## ¹H and ¹³C NMR
 
-Open the [¹³C NMR tab](demo/index.html#nmr) beside Ionization & pKa. Choose **Acetone**, then select the methyl peak to see both equivalent carbons in the drawing. Drag across the spectrum to zoom, use **Full range** to reset it, or download the assignments as CSV. Each prediction shows its HOSE level and a qualitative confidence rating. The panel flags limited coverage of charged environments and explains when deuterium is treated as hydrogen.
+Open the [NMR tab](demo/index.html#nmr) beside Ionization & pKa. Choose **Ethanol** and switch to **¹H Proton**. The two predicted carbon-bound shifts account for 3H and 2H. The OH proton appears separately as exchangeable. Select a peak or assignment to locate its atoms. The reported counts come from the drawing. The spectrum omits splitting and measured intensities.
+
+[Version 0.9.1](CHANGELOG.md) expands the ¹H model to 3,950 structures. Choose a solvent to see which assignments have enough matching data. **Pair** marks two estimated CH₂ shifts without a stereospecific assignment. **Tied** marks an unresolved pair. The [validation report](test/proton-0.9.1.md) shows mean absolute errors of 0.247 ppm on the original 86 structures and 0.210 ppm on 300 additional structures held out from the same archive.
+
+**¹³C Carbon** remains the default. Choose **Acetone**, then select the methyl peak to see both equivalent carbons in the drawing. Drag across the spectrum to zoom, use **Full range** to reset it, or download the assignments as CSV. Each prediction shows its HOSE level and a qualitative confidence rating. The panel flags limited coverage of charged environments and explains when deuterium is treated as hydrogen.
 
 Version 0.8.2 refines shallow matches using the atoms at the edge of each fragment. Seven charged drawings show published measurements by atom alongside predictions. See the [0.8.2 test report](test/nmr-0.8.2.md) for coverage, errors by confidence level and how to rerun the benchmarks.
 
 ```js
-const result = await editor.predictNMR({ nucleus: '13C' });
+const result = await editor.predictNMR({ nucleus: '1H' });
 if (result) console.log(result.signals, result.unmatched);
 
 // Optional live panel for a host page with a <div id="spectrum"></div>
-const panel = Chemica.mountNMR(document.getElementById('spectrum'), editor);
+const panel = Chemica.mountNMR(document.getElementById('spectrum'), editor, { nucleus: '1H' });
+// Use panel.setNucleus('13C') to switch to carbon.
 // Call panel.destroy() when the view closes.
 ```
 
-The worker and its [nmrshiftdb2](https://nmrshiftdb.nmr.uni-koeln.de/portal) reference index load on demand from `dist/nmr/`. The dataset is distributed under the [nmrshiftdb2 Database License](data/nmr/LICENSE-nmrshiftdb2.txt). See [NMR.md](NMR.md) for the method, caveats, test command and deployment files.
+The worker and the selected [nmrshiftdb2](https://nmrshiftdb.nmr.uni-koeln.de/portal) reference index load on demand from `dist/nmr/`. The dataset is distributed under the [nmrshiftdb2 Database License](data/nmr/LICENSE-nmrshiftdb2.txt). See [NMR.md](NMR.md) for the method, caveats, test command and deployment files.
 
 ## Try it
 
@@ -256,7 +261,12 @@ npm test                                   # API, buttons and round trips
 npm run test:ionization                   # pKa, protonation, charts and panel
 npm run test:pka                          # 352 pKa measurements and historical comparison
 npm run test:logd                         # 231 experimental shake-flask measurements
-npm run test:nmr                          # HOSE model and browser panel
+npm run test:proton                       # ¹H counts, BMRB comparisons and browser panel
+npm run test:proton-literature            # ¹H measurements for 15 compounds in two solvents
+npm run test:proton-experimental          # original 86 structures with ¹H assignments
+npm run test:proton-experimental -- --fresh     # 300 additional structures
+npm run test:proton-experimental -- --solvents  # use eligible reported solvents
+npm run test:nmr                          # ¹³C HOSE model and browser panel
 npm run test:nmr-benchmark                # 29 reference shifts and a survey of 40 drawings
 npm run test:nmr-ions                     # 221 withheld net ions
 npm run test:nmr-experimental             # 5,000 withheld structures with assigned shifts

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { snapshot } from '../data/nmr-records.mjs';
+import { validCarbonModel } from '../src/carbon-ridge.js';
 import { predict } from '../src/nmr-model.js';
 
 const [path, csvPath] = process.argv.slice(2);
@@ -28,19 +29,39 @@ if (mode === 'evaluation') {
 }
 console.log(mode, cases.length, 'structures, training', training, 'fixture', digest);
 
+// Pin both the coefficients and the excluded structures. This loads only the
+// regression file, never the full production reference database.
+const modelBytes = gunzipSync(readFileSync(new URL('../data/nmr/13c-ridge.json.gz', import.meta.url)));
+const ridge = JSON.parse(modelBytes);
+const manifestBytes = gunzipSync(readFileSync(new URL('./carbon-training.json.gz', import.meta.url)));
+assert.equal(createHash('sha256').update(manifestBytes).digest('hex'),
+  '75a8e8eebcdd411807a646e02df3eba96c003ba5e386bc6d5932cf642ef7e3a7');
+const manifest = JSON.parse(manifestBytes);
+const keys = new Set(manifest.keys);
+assert(validCarbonModel(ridge));
+assert.equal(ridge.snapshot, source);
+assert.equal(ridge.structures, 12680);
+assert.equal(ridge.assignments, 128590);
+assert.equal(keys.size, ridge.structures);
+assert.equal(keys.size, manifest.keys.length);
+assert.equal(manifest.modelHash, createHash('sha256').update(modelBytes).digest('hex'));
+assert.equal(manifest.modelHash, 'eec4c2d1db8f88d76a1c84f1a19e99ae00ae94520fc303ccd441748e9c54a174');
+assert(cases.every(c => !keys.has(c.key)), 'Ridge training overlaps the evaluation');
+if (mode === 'calibration') assert.equal(digest, '0ef25c2a18ef8fecd8aee0eeaf82635de535637149d07c2a48ad7927f346d587');
+
 // Same reference structures and group assignments for both methods.
 // The baseline uses unconditioned HOSE medians, including shallow matches.
 const plain = levels.map(level => level &&
   Object.fromEntries(Object.entries(level).filter(([code]) => !code.includes('\t'))));
-const csv = ['nmrshiftdb2_id,connectivity,atoms,observed_ppm,predicted_ppm,mean_absolute_error_ppm,level,refined,observations,structures,sd,confidence,plain_ppm,plain_error_ppm'];
-const results = [];
+const csv = ['nmrshiftdb2_id,connectivity,atoms,observed_ppm,predicted_ppm,mean_absolute_error_ppm,level,refined,observations,structures,sd,confidence,plain_ppm,plain_error_ppm,refined_ppm,refined_error_ppm,ridge_correction_ppm,ridge_family'];
+const results = [], baselineRows = [], molecules = [];
 let carbons = 0, unmatched = 0, missingAtoms = 0, complete = 0;
 const mean = xs => xs.reduce((sum,x) => sum+x, 0) / xs.length;
 for (const { id, key, molfile, shifts } of cases) {
   const measured = new Map(shifts);
   assert.equal(measured.size, shifts.length, id);
   const input = { molfile, carbonAtoms: [...measured.keys()], hasFormalCharge: ions, deuterated: false };
-  const { signals, unmatched: missing } = predict(input, levels);
+  const { signals, unmatched: missing } = predict(input, levels, ridge);
   const baseline = new Map(predict(input, plain).signals.map(s => [s.atoms.join(' '), s.ppm]));
   const groups = [...signals, ...missing];
   const atoms = groups.flatMap(s => s.atoms).sort((a,b) => a-b);
@@ -50,6 +71,7 @@ for (const { id, key, molfile, shifts } of cases) {
   unmatched += missing.length;
   missingAtoms += missing.flatMap(s => s.atoms).length;
   if (!missing.length) complete++;
+  const start = results.length;
   for (const s of groups) {
     const observed = s.atoms.map(atom => measured.get(atom));
     const ids = s.atoms.join(' ');
@@ -59,15 +81,27 @@ for (const { id, key, molfile, shifts } of cases) {
       const error = mean(observed.map(v => Math.abs(v - s.ppm)));
       const previous = mean(observed.map(v => Math.abs(v - old)));
       assert(Number.isFinite(error) && Number.isFinite(previous), id);
-      results.push({ error, previous, confidence: s.confidence, level: s.level, refined: s.refined });
+      const hose = s.referencePpm ?? s.ppm;
+      const baseError = mean(observed.map(v => Math.abs(v - hose)));
+      if (s.ridgeCorrection != null) {
+        assert(!ions && !s.saturated && s.level < 5 && s.confidence !== 'high', id);
+        assert(Math.abs(s.ridgeCorrection) <= 30 && Math.abs(s.ppm - hose - s.ridgeCorrection) < 1e-8, id);
+      }
+      results.push({ error, previous, baseError, family: s.ridgeFamily, confidence: s.confidence, level: s.level, refined: s.refined });
       row.push(s.ppm, error.toFixed(6), s.level, s.refined, s.observations, s.structures, s.std,
-        s.confidence, old, previous.toFixed(6));
+        s.confidence, old, previous.toFixed(6), hose, baseError.toFixed(6), s.ridgeCorrection, s.ridgeFamily);
     }
-    if (csvPath) {
-      row.length = 14;
-      csv.push(row.join(','));
+    row.length = 18;
+    if (mode === 'evaluation') {
+      const baselineRow = row.slice(0, 14);
+      baselineRow[4] = row[14];
+      baselineRow[5] = row[15];
+      baselineRows.push(baselineRow.join(','));
     }
+    if (csvPath) csv.push(row.join(','));
   }
+  const matched = results.slice(start);
+  if (matched.length) molecules.push({ base: mean(matched.map(r => r.baseError)), hybrid: mean(matched.map(r => r.error)) });
 }
 if (csvPath) writeFileSync(csvPath, csv.join('\n') + '\n');
 console.log({carbons, missingAtoms, unmatched, complete});
@@ -82,11 +116,23 @@ function describe(label, rows, field = 'error') {
   return stats;
 }
 const before = describe('Plain HOSE', results, 'previous');
-const after = describe('Refined HOSE', results);
+const base = describe('Refined HOSE', results, 'baseError');
+const after = describe('HOSE + ridge', results);
+const adjusted = results.filter(r => r.family);
+if (!ions) {
+  describe('Corrected rows before', adjusted, 'baseError');
+  describe('Corrected rows after', adjusted);
+  for (const family of Object.keys(ridge.families)) {
+    const rows = adjusted.filter(r => r.family === family);
+    describe(family + ' before', rows, 'baseError');
+    describe(family + ' after', rows);
+  }
+  assert(after.mae < base.mae && after.above10 < base.above10);
+} else assert.equal(adjusted.length, 0);
 for (const level of [2,3,4,5]) describe('Level ' + level, results.filter(r => r.level === level));
 const refined = results.filter(r => r.refined);
 describe('Refined subset before', refined, 'previous');
-describe('Refined subset after', refined);
+describe('Refined subset after', refined, 'baseError');
 const labels = ions ? ['medium', 'low'] : ['high', 'medium', 'low'];
 const bands = labels.map(label => describe(label, results.filter(r => r.confidence === label)));
 assert.equal(bands.reduce((sum, band) => sum + band.n, 0), results.length);
@@ -94,11 +140,25 @@ for (let i = 1; i < bands.length; i++) {
   assert(bands[i-1].mae < bands[i].mae && bands[i-1].within2 > bands[i].within2, 'Confidence ordering regressed');
 }
 assert(carbons - missingAtoms >= (ions ? 0.90 : 0.98) * carbons, 'Matched atom coverage regressed');
-assert(after.mae < before.mae && after.above10 < before.above10, 'Refinement must improve both metrics');
+assert(base.mae < before.mae && base.above10 < before.above10, 'Refinement must improve both metrics');
 // Regression limits on the fixed snapshots. Never tune the predictor on these cases.
 if (mode === 'evaluation') {
   assert.equal(carbons, 50567);
-  assert(missingAtoms <= 72 && after.mae < 2.71 && after.above10 <= 2160);
+  // Every group, assignment, baseline estimate and rating must match the
+  // 0.8.2 CSV. Signal order can legitimately change after correction.
+  assert.equal(createHash('sha256').update(baselineRows.sort().join('\n')).digest('hex'),
+    '8a0bd648b4172df0ec780aeb16f0b19d5509b2521e1ba7034873e37bfe3ddd51');
+  const better = molecules.filter(m => m.hybrid < m.base - 1e-8).length;
+  const worse = molecules.filter(m => m.hybrid > m.base + 1e-8).length;
+  console.log('Equal molecule weight', { matched: molecules.length, better, worse, unchanged: molecules.length-better-worse,
+    before: mean(molecules.map(m => m.base)), after: mean(molecules.map(m => m.hybrid)) });
+  assert(better > worse && molecules.length === 4997);
+  assert.equal(base.mae.toFixed(3), '2.705');
+  assert.equal(base.above10, 2160);
+  assert.equal(results.length, 43068);
+  assert.equal(missingAtoms, 72);
+  assert.equal(complete, 4941);
+  assert(after.mae < 1.86 && after.within2 > 69.7 && after.p90 <= 4.6 && after.above10 <= 612);
   assert(bands[0].within2 > 90 && bands[1].within2 > 70);
 }
 if (ions) {

@@ -54,6 +54,32 @@ with sync_playwright() as pw:
         assert 'zero-valence' in predict(smi).get('error', ''), smi
         assert js("()=>e.exportStructure('smiles')") == smi
     assert not any('/nmr/' in r for r in requests)
+    # Ions skip the optional asset. Failed and stale models must each
+    # fall back to usable HOSE results and allow a later request to retry.
+    assert predict('CC(=O)[O-]')['method'] == 'HOSE'
+    assert not any(r.endswith('13c-ridge.json.gz') for r in requests)
+    example = 'CCOc1ccc(Cl)c(O)c1'
+    page.route('**/nmr/13c-ridge.json.gz', lambda route: route.fulfill(status=503, body=''), times=1)
+    fallback = predict(example)
+    assert fallback['method'] == 'HOSE' and '13c-ridge.json.gz' in ' '.join(fallback['warnings'])
+    page.route('**/nmr/13c-ridge.json.gz', lambda route: route.fulfill(status=200, json={
+        'nucleus': '13C', 'version': 1, 'families': {}}), times=1)
+    assert predict(example) == fallback
+    hybrid = predict(example)
+    assert hybrid['method'] == 'HOSE+ridge' and not hybrid['warnings']
+    refs = {tuple(r['atoms']): r for r in fallback['signals']}
+    corrected = [r for r in hybrid['signals'] if 'ridgeCorrection' in r]
+    assert len(corrected) == 6 and len(hybrid['signals']) == len(refs) == 8
+    for row in hybrid['signals']:
+        original = refs[tuple(row['atoms'])]
+        if 'ridgeCorrection' not in row:
+            assert row == original
+            continue
+        assert row['referencePpm'] == original['ppm']
+        assert row['ridgeFamily'] == 'aromatic' and row['level'] in (3, 4)
+        assert abs(row['ppm'] - original['ppm'] - row['ridgeCorrection']) < 1e-8
+        assert all(row[k] == original[k] for k in original if k != 'ppm')
+    assert predict('CCOc1ccc(Cl)c(O)c1') == hybrid
     for smi in ['C', '[13CH4]']:
         assert predict(smi)['unmatched'][0]['type'] == 'CH4', smi
         assert js("()=>e.exportStructure('smiles')") == smi
@@ -167,6 +193,8 @@ with sync_playwright() as pw:
         assert len(set(atoms)) == len(atoms) == count
         assert all(2 <= s['level'] <= 5 and s['observations'] > 0 for s in r['signals'])
     assert sum(r.endswith('13c.json.gz') for r in requests) == 1
+    assert sum(r.endswith('13c-ridge.json.gz') for r in requests) == 3
+    assert not any(r.endswith('1h.json.gz') for r in requests)
     print('HOSE shifts, grouping, mapping, explicit hydrogens, unmapped environments and cached data passed')
 
     requests.clear()
@@ -213,6 +241,8 @@ with sync_playwright() as pw:
         rows = list(csv.DictReader(f))
     assert len(rows)==2 and rows[1]['atom_ids']=='1 4' and float(rows[1]['predicted_ppm'])==30.7
     assert 'nmrshiftdb2' in rows[1]['license']
+    assert [r['limited_reference'] for r in rows] == ['true','false']
+    assert panel.locator('#rows .limited').count() == 1
     assert rows[1]['confidence']=='medium' and rows[1]['hose_level']=='3' and rows[1]['whole_molecule']=='true'
     page.locator('#tab-ionization').click()
     page.locator('#tab-nmr').click()
@@ -229,6 +259,26 @@ with sync_playwright() as pw:
         panel.get_by_text(expected, exact=False).first.wait_for()
         assert panel.locator('#rows button').evaluate_all('els=>els.every(b=>b.scrollWidth<=b.clientWidth)')
 
+    load_carbon(example, '8 carbons · 8 assignments')
+    assert 'HOSE + ridge' in panel.locator('#summary').inner_text()
+    details = panel.locator('#rows .correction').all_text_contents()
+    assert len(details) == 6 and all('Ridge correction' in t for t in details)
+    with page.expect_download() as download:
+        panel.locator('#save').click()
+    with Path(download.value.path()).open() as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == len(hybrid['signals'])
+    for row, signal in zip(rows, hybrid['signals']):
+        assert row['atom_ids'] == ' '.join(map(str,signal['atoms']))
+        assert float(row['predicted_ppm']) == signal['ppm']
+        assert float(row['reference_ppm']) == signal.get('referencePpm', signal['ppm'])
+        assert row['ridge_family'] == signal.get('ridgeFamily', '')
+        assert float(row['ridge_correction_ppm'] or '0') == signal.get('ridgeCorrection', 0)
+    load_carbon('CCO', '2 carbons · 2 assignments')
+    assert panel.locator('#rows .correction').count() == 0
+    assert panel.locator('#rows .rating').all_text_contents() == ['Medium', 'Medium']
+    assert panel.locator('#rows .limited').count() == 2
+    assert all('1 observation' in t for t in panel.locator('#rows .limited').all_text_contents())
     load_carbon('[2H]C(Cl)(Cl)Cl', 'Deuterium is counted')
     assert panel.locator('#rows .level').inner_text() == '2'
     # a level-2 row covering the whole molecule is not marked down for its count

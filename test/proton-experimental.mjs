@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
+import { Molecule } from 'openchemlib';
 import { predictProtons } from '../src/proton-model.js';
 
 import { solventFor } from '../src/proton-solvents.js';
@@ -46,6 +47,10 @@ function evaluate(model) {
   const results = [];
   for (const { id, spectrum, molfile, sites, solvent, field } of input) {
     const requested = useSolvent ? solventFor(solvent) : 'all';
+    const mol = Molecule.fromMolfile(molfile);
+    mol.ensureHelperArrays(Molecule.cHelperRings);
+    const aromatic = new Set();
+    for (let i = 0; i < mol.getAtoms(); i++) if (mol.isAromaticAtom(i)) aromatic.add(mol.getAtomMapNo(i));
     const { signals, unmatched } = predictProtons({ molfile, solvent: requested }, model);
     const groups = [...signals,...unmatched];
     const scored = new Set();
@@ -71,6 +76,8 @@ function evaluate(model) {
         const hit = candidates[i];
         results.push({ id, spectrum, parent, solvent, field, split: observed.length === 2,
           requested, used: hit?.solventUsed, measuredGap, predictedGap, gapSolvent: hit?.pairSolvent,
+          aromatic: aromatic.has(+parent), correction: hit?.aromaticCorrection,
+          oxygenEnvironment: relevant[0]?.oxygenEnvironment,
           measured: ppm, prediction: hit?.ppm, level: hit?.level, confidence: hit?.confidence,
           unresolved: hit?.unresolved, error: hit ? +Math.abs(ppm - hit.ppm).toFixed(5) : null });
       });
@@ -91,6 +98,28 @@ const rows = evaluate(db);
 const { mae, coverage } = report(useSolvent ? 'Requested solvent' : 'All solvents', rows);
 console.log('Within 0.5 ppm', rows.filter(r => r.error != null && r.error <= .5).length,
   'over 1 ppm', rows.filter(r => r.error > 1).length, 'largest', Math.max(...rows.map(r => r.error ?? 0)));
+const downfield = rows.filter(r => r.measured > 8.5);
+const rings = rows.filter(r => r.aromatic);
+const downfieldRings = downfield.filter(r => r.aromatic);
+report('Aromatic C–H', rings);
+const tail = report('Above 8.5 ppm', downfield);
+const tailRings = report('Aromatic above 8.5 ppm', downfieldRings);
+if (set === 'fresh') {
+  assert.equal(downfield.length, 63);
+  assert.equal(downfieldRings.length, 42);
+  assert(tail.coverage === 1 && tail.mae < .36, 'Downfield ¹H regression');
+  assert(tailRings.coverage === 1 && tailRings.mae < .34, 'Downfield aromatic regression');
+  assert(mae < .205, 'Regression on additional 300 molecules');
+  const outlier = rows.find(r => r.id === '20177809' && r.parent === '15');
+  assert(outlier && outlier.measured === 6.48 && !outlier.aromatic && outlier.confidence === 'low');
+}
+console.log('Downfield mean measured minus predicted', mean(downfield.filter(r => r.error != null)
+  .map(r => r.measured - r.prediction)).toFixed(4));
+if (set === 'test') {
+  // Keep the fluorinated ether in all scores pending independent verification.
+  const outlier = rows.find(r => r.id === '60009027' && r.parent === '12');
+  assert(outlier && outlier.measured === 9.99 && !outlier.aromatic && outlier.confidence === 'low');
+}
 if (useSolvent) {
   const specific = rows.filter(r => r.used && r.used !== 'all');
   if (specific.length) report('Solvent-specific midpoints or shifts', specific);

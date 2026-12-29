@@ -3,12 +3,17 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { Molecule } from 'openchemlib';
 import { protonEnvironments } from '../src/proton-context.js';
+import { adjustAromatic } from '../src/proton-aromatic.js';
 import { predictProtons } from '../src/proton-model.js';
 
 const read = path => JSON.parse(gunzipSync(readFileSync(path)));
 const database = read('data/nmr/1h.json.gz');
 const { training } = read('test/proton-training.json.gz');
-assert.equal(database.version, 2);
+assert.equal(database.version, 3);
+assert.equal(database.aromatic.rows, 7992);
+assert.equal(Object.keys(database.aromatic.coefficients).length, 2204);
+assert(!Object.keys(database.aromatic.coefficients).some(key => key.includes('undefined')));
+assert(Object.values(database.aromatic.coefficients).every(Number.isFinite));
 assert.equal(training.length, 3950);
 assert.equal(training.filter(r => r[5] && r[6] > 0).length, 724);
 assert.equal(training.filter(r => !r[8]).length, 32);
@@ -16,7 +21,7 @@ assert.equal(training.filter(r => r[7] > 0).length, 479);
 assert(training.every(r => r[7] === null || Number.isFinite(r[7]) && r[7] > 0));
 assert(training.filter(r => !r[8]).every(r => r[9]));
 assert(training.slice(692).every(r => r[4] && (r[8] || (r[5] && r[6] > 0))));
-assert.equal(Object.keys(database.entries).length, 42410);
+assert.equal(Object.keys(database.entries).length, 42995);
 assert.equal(Object.keys(database.solvents).length, 6);
 for (const table of Object.values(database.solvents)) {
   for (const [key, [,n,,gap,pairs]] of Object.entries(table)) {
@@ -48,7 +53,8 @@ function predict(smiles) {
 }
 const profile = s => predict(s).signals.map(g => [g.type,g.count,g.ppm,g.confidence]).sort();
 for (const [a,b] of [['CCO','OCC'], ['[1H]OCC','CCO'], ['CC(C)O','OC(C)C'],
-  ['C=CCl','ClC=C'], ['C[C@H](O)CCl','ClC[C@@H](O)C'], ['c1ccccc1','C1=CC=CC=C1']]) {
+  ['C=CCl','ClC=C'], ['C[C@H](O)CCl','ClC[C@@H](O)C'], ['c1ccccc1','C1=CC=CC=C1'],
+  ['n1ccccc1', 'C1=CC=NC=C1'], ['Oc1ccccc1','c1ccc(cc1)O'], ['CCOC', 'COCC']]) {
   assert.deepEqual(profile(a), profile(b), a);
 }
 for (const [s,total] of [['CCO',6],['CC(C)O',8],['C=CCl',3],['C[C@H](O)CCl',7],
@@ -57,6 +63,53 @@ for (const [s,total] of [['CCO',6],['CC(C)O',8],['C=CCl',3],['C[C@H](O)CCl',7],
   assert.equal(predict(s).protonCount, total, s);
 }
 assert.equal(predict('CC(C)O').signals.find(s => s.count === 6).atoms.length, 2);
+// Keep exchangeable protons on equivalent donors together, including
+// both NH2 protons, and preserve non-equivalent and isotopically distinct sites.
+for (const [smiles, type, count, atoms] of [
+  ['OCCO', 'OH', 2, [1,4]], ['O=C(O)CCC(=O)O', 'OH', 2, [3,8]],
+  ['Oc1cc(O)ccc1', 'OH', 2, [1,5]], ['NCCN', 'NH2', 4, [1,4]], ['SCCS', 'SH', 2, [1,4]],
+]) {
+  const rows = predict(smiles).exchangeable;
+  assert.deepEqual(rows.map(s => [s.type, s.count, s.atoms]), [[type, count, atoms]]);
+  assert(!('ppm' in rows[0]));
+}
+assert.deepEqual(predict('OCC(O)C').exchangeable.map(s => s.count), [1,1]);
+assert.deepEqual(predict('OCC(O)CO').exchangeable.map(s => s.count).sort(), [1,2]);
+assert.deepEqual(predict('[2H]OCCO').exchangeable.map(s => s.count), [1]);
+assert.deepEqual(predict('NCCO').exchangeable.map(s => s.type).sort(), ['NH2','OH']);
+const oxygen = (smiles, type) => predict(smiles).signals.find(s => s.type === type);
+const alcohol = oxygen('CCO', 'CH2');
+assert.equal(alcohol.oxygenEnvironment, 'OH');
+assert.equal(alcohol.structures, 209);
+assert.equal(alcohol.ppm, 3.685);
+assert.equal(predictProtons({ ...input('CCO'), solvent: 'CDCl3' }, database).signals[0].ppm, 3.765);
+assert.equal(oxygen('CC(C)O', 'CH').ppm, 3.92);
+assert.equal(oxygen('CCOC', 'CH2').oxygenEnvironment, 'ether');
+assert.equal(oxygen('COOC', 'CH3').oxygenEnvironment, 'other');
+// Force the fallback in isolation. A single oxygen-specific observation
+// cannot displace the broader median.
+const byOxygen = { entries: {
+  'ox:2.0.0/6.0.0/8.0.0/OH': [3.6, 3, .1],
+  'ox:2.0.0/6.0.0/8.0.0/ether': [3.4, 4, .1],
+  'ox:2.0.0/6.0.0/8.0.0/acyl': [4.2, 5, .1],
+  'n:2.0.0/6.0.0/8.0.0': [4, 50, .5],
+} };
+for (const [s, expected] of [['CCO',3.6],['CCOC',3.4],['CCOC(=O)C',4.2]]) {
+  assert.equal(predictProtons(input(s), byOxygen).signals[0].ppm, expected);
+}
+byOxygen.entries['ox:2.0.0/6.0.0/8.0.0/OH'] = [2.9,1,null];
+assert.equal(predictProtons(input('CCO'), byOxygen).signals[0].ppm, 4);
+const pyridine = predict('n1ccccc1');
+assert.equal(pyridine.method, 'HOSE+ridge');
+const reference = predictProtons(input('n1ccccc1'), { entries: database.entries });
+assert.deepEqual(pyridine.signals.map(s => s.referencePpm).sort(), reference.signals.map(s => s.ppm).sort());
+assert(pyridine.signals.every(s => Number.isFinite(s.referencePpm) &&
+  Math.abs(s.aromaticCorrection) <= 1.5 && Math.abs(s.ppm-s.referencePpm-s.aromaticCorrection) < 1e-6));
+assert.equal(predict('CCO').method, 'HOSE');
+assert(!('aromaticCorrection' in alcohol) && !('aromatic' in alcohol));
+const fake = { intercept: 10, coefficients: { known: 0 } };
+assert.equal(adjustAromatic(['known','new'], { ppm: 6, level: 4 }, fake), null);
+assert.equal(adjustAromatic(['known'], { ppm: 6, level: 4 }, fake).aromaticCorrection, 1.5);
 const vinyl = predict('C=CCl').signals.filter(s => s.type === 'CH2');
 assert.equal(vinyl.length, 2);
 assert(vinyl.every(s => s.unordered && !s.unresolved && s.pairStructures >= 3 && s.confidence !== 'high'));

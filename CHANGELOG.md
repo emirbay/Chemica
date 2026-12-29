@@ -1,5 +1,20 @@
 # Chemica release notes
 
+## 0.9.3 · Carbon NMR prediction
+
+- Added six ridge regression models for partial ¹³C HOSE matches. The worker runs locally in the browser. Whole-molecule, level 5 and High-confidence matches keep their reference values. Charged molecules, the ¹H predictor and pKa are unchanged.
+- On the same 5,000 withheld structures, mean absolute error fell from 2.705 to 1.858 ppm. Errors above 10 ppm fell from 2,160 to 612. Both methods matched 43,068 of 43,131 groups. The [validation report](test/nmr-0.9.3.md) documents the split, improvements and remaining errors.
+- Try `CCOc1ccc(Cl)c(O)c1` in **¹³C Carbon**. Adjusted rows show the signed change in ppm. The API reports `HOSE+ridge` when a correction applies. The CSV adds `reference_ppm`, `ridge_correction_ppm` and `ridge_family`. See the [NMR guide](NMR.md#¹³c-javascript-api).
+- Deploy the entire `dist/` directory together and refresh caches. The additional `nmr/13c-ridge.json.gz` file is about 172 KiB. If it fails to load, the worker returns HOSE predictions with a warning and retries on the next uncharged request.
+
+## 0.9.2 · Proton shifts and reference support
+
+- The ¹H fallback distinguishes alcohol, ether and ester environments. Aromatic C–H predictions can use a ridge regression correction fitted on 7,992 assignments. The browser applies it locally. See the [NMR guide](NMR.md).
+- Equivalent donors share one exchangeable row. Try `OCCO` for ethylene glycol or `Oc1cc(O)ccc1` for resorcinol. Selecting the 2H row highlights both oxygens. Distinct sites retain separate rows.
+- Both nuclei show **Limited reference data** for a single observation. Existing confidence rules, ¹³C predictions and pKa predictions are unchanged. The CI job now allows 70 minutes.
+- On the original 86 molecules, ¹H MAE fell from 0.2473 to 0.2432 ppm. On the additional 300 it fell from 0.2100 to 0.1868 ppm. Above 8.5 ppm on the larger panel, MAE fell from 0.3787 to 0.3226 ppm. In the published two-solvent comparison, pooled error fell from 0.1391 to 0.1276 ppm and error with the solvent requested rose from 0.1215 to 0.1260 ppm. See [validation and caveats](test/proton-0.9.2.md).
+- Deploy the entire `dist/` folder and invalidate cached files together. The worker now requires the version 3 proton index. Integrations that inspect `result.method` should accept `HOSE+ridge` as well as `HOSE`. CSV exports append fields. Read column names and use the reported counts when working with exchangeable groups.
+
 ## 0.9.1 · Proton NMR references and solvents
 
 - The ¹H index now covers **3,950 structures** and 27,169 assigned carbon sites. The revised lookup considers bond types, hydrogen counts and ring sizes at the edge of the local environment.

@@ -5,6 +5,9 @@ import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { protonEnvironments } from '../src/proton-context.js';
+import { fitAromatic } from './proton-aromatic-fit.mjs';
+import { bySpecificity } from '../src/proton-model.js';
+import { adjustAromatic } from '../src/proton-aromatic.js';
 import { solventFor } from '../src/proton-solvents.js';
 
 const dir = process.argv[2];
@@ -14,7 +17,7 @@ const extra = JSON.parse(readFileSync(dir + '/supplement.json'));
 manifest.splits.fresh = extra.fresh;
 manifest.splits.additional = extra.additional;
 manifest.sources = { xml: extra.xml, sql: extra.sql };
-const seen = new Set(), buckets = new Map(), training = [];
+const seen = new Set(), buckets = new Map(), training = [], aromaticRows = [];
 const hash = data => createHash('sha256').update(data).digest('hex');
 const median = values => {
   const v = values.slice().sort((a,b) => a-b);
@@ -25,8 +28,12 @@ const pack = (name, value) => writeFileSync(name, gzipSync(JSON.stringify(value)
 function contribute({ molfile, sites, solvent, id, documented = true }) {
   const { groups } = protonEnvironments(molfile);
   const sample = new Map(), mapped = new Set();
-  for (const { keys, atoms, exchangeable } of groups) {
+  for (const { keys, atoms, exchangeable, aromatic } of groups) {
     if (exchangeable || !keys.length) continue;
+    if (aromatic) {
+      const assigned = atoms.flatMap(i => sites[i] ?? []);
+      if (assigned.length) aromaticRows.push({ id, keys, features: aromatic, ppm: median(assigned) });
+    }
     for (const atom of atoms) {
       const shifts = sites[atom];
       if (!shifts) continue; // Unassigned parents in a partial spectrum.
@@ -101,7 +108,48 @@ for (const [key, rows] of buckets) {
     if (subset.length >= 3) (solvents[solvent] ??= {})[key] = stats(subset);
   }
 }
-const index = { nucleus:'1H', version:2, entries, solvents };
+// Optional training-only audit. Refit both the lookup medians and the
+// regression for each fold. Equivalent parents share one assignment.
+function validateAromatic() {
+  const firstBlock = new Map(training.map(([key,,id]) => [id,key]));
+  const rows = aromaticRows.map(row => ({ ...row, keys: [...row.keys].sort(bySpecificity),
+    fold: parseInt(hash(firstBlock.get(row.id)).slice(0, 2), 16) % 5 }));
+  const scores = [];
+  for (let fold = 0; fold < 5; fold++) {
+    const train = rows.filter(row => row.fold !== fold);
+    const lookup = new Map();
+    for (const { id, keys, ppm } of train) {
+      for (const { key } of keys) {
+        if (!lookup.has(key)) lookup.set(key, new Map());
+        const values = lookup.get(key);
+        if (!values.has(id)) values.set(id, []);
+        values.get(id).push(ppm);
+      }
+    }
+    const table = new Map();
+    for (const [key, values] of lookup) {
+      table.set(key, stats([...values.values()].map(v => ({ ppm: median(v) }))));
+    }
+    const models = [1, 2, 3, 5].map(weight => fitAromatic(train, 2, weight));
+    for (const row of rows) {
+      if (row.fold !== fold) continue;
+      const hit = row.keys.find(k => table.has(k.key));
+      if (!hit) continue;
+      const [ppm,,std] = table.get(hit.key);
+      const match = { ppm, std, level: hit.level };
+      const adjusted = models.map(m => adjustAromatic(row.features, match, m)?.ppm ?? ppm);
+      scores.push({ observed: row.ppm, errors: [ppm,...adjusted].map(p => Math.abs(row.ppm - p)) });
+    }
+  }
+  for (const set of [scores, scores.filter(row => row.observed > 8.5)]) {
+    const mae = set[0].errors.map((_, i) => +(set.reduce((s, row) => s + row.errors[i], 0) / set.length).toFixed(4));
+    console.log('Aromatic CV', set.length, 'MAE for lookup, weights 1/2/3/5', mae);
+  }
+}
+if (process.argv.includes('--validate-aromatic')) validateAromatic();
+const aromatic = fitAromatic(aromaticRows);
+console.log('Aromatic assignments', aromatic.rows, 'coefficients', Object.keys(aromatic.coefficients).length);
+const index = { nucleus:'1H', version:3, entries, solvents, aromatic };
 manifest.index = hash(JSON.stringify(index));
 pack('test/proton-training.json.gz', { manifest, training });
 pack('data/nmr/1h.json.gz', index);

@@ -57,7 +57,7 @@ with sync_playwright() as pw:
     assert '1h.json.gz' in predict('CCO')['error']
     assert js('()=>e.predictNMR()')['nucleus'] == '13C'
     page.route('**/nmr/1h.json.gz', lambda route: route.fulfill(status=200, json={
-        'nucleus':'1H','version':1,'entries':{'old':[1.2, 1, None]}}), times=1)
+        'nucleus':'1H','version':2,'entries':{'old':[1.2, 1, None]},'solvents':{'D2O':{}}}), times=1)
     assert '1h.json.gz' in predict('CCO')['error']
     ethanol = check('CCO', 6, [2,3], 1)
     assert [s['atoms'] for s in ethanol['signals']] == [[2],[1]]
@@ -71,6 +71,19 @@ with sync_playwright() as pw:
         if smiles.startswith('[') and 'H]' in smiles:
             assert explicit['exchangeable'][0]['atoms'] == [2], explicit
             assert explicit['exchangeable'][0]['hydrogens'] == [1], explicit
+    assert ethanol['signals'][0]['oxygenEnvironment'] == 'OH' and ethanol['signals'][0]['ppm'] == 3.685
+    for smi, total_h, expected, count, atoms in [
+        ('OCCO',6,[4],2,[1,4]), ('O=C(O)CCC(=O)O',6,[4],2,[3,8]),
+        ('Oc1cc(O)ccc1',6,[1,1,2],2,[1,5]), ('NCCN',8,[4],4,[1,4]), ('SCCS',6,[4],2,[1,4])
+    ]:
+        donor = check(smi, total_h, expected, count)['exchangeable']
+        assert len(donor) == 1 and donor[0]['atoms'] == atoms and 'ppm' not in donor[0], donor
+    explicit = check('[H]OCCO[H]', 6, [4], 2)['exchangeable'][0]
+    assert explicit['atoms'] == [2,5] and explicit['hydrogens'] == [1,6], explicit
+    assert len(predict('CC(O)CO')['exchangeable']) == 2
+    a, b = predict('Oc1ccccc1'), predict('c1ccc(cc1)O')
+    assert a['method'] == b['method'] == 'HOSE+ridge'
+    assert [s['ppm'] for s in a['signals']] == [s['ppm'] for s in b['signals']]
     check('CC(C)O', 8, [1,6], 1)
     check('CC(=O)C', 6, [6])
     check('c1ccccc1', 6, [6])
@@ -150,6 +163,7 @@ with sync_playwright() as pw:
     assert [r['expected_h'] for r in rows] == ['2','3','1']
     assert rows[2]['status'] == 'exchangeable' and rows[2]['predicted_ppm'] == ''
     assert float(rows[0]['predicted_ppm']) == heavy_water['signals'][0]['ppm']
+    assert rows[0]['oxygen_environment'] == 'OH' and rows[0]['aromatic_correction_ppm'] == ''
     assert [r['solvent_used'] for r in rows] == ['D2O','all','']
     assert all(r['requested_solvent'] == 'D2O' and not r['pair_gap_ppm'] for r in rows)
     page.locator('#tab-ionization').click()
@@ -159,14 +173,33 @@ with sync_playwright() as pw:
     assert tab.locator('#solvent').input_value() == 'D2O'
     if len(sys.argv) > 1:
         tab.screenshot(path=sys.argv[1]+'/ethanol.png')
+    page.locator('#input').fill('Oc1cc(O)ccc1')
+    page.locator('#apply').click()
+    tab.get_by_text('6 protons · 3 assignments', exact=False).wait_for()
+    group = tab.locator('#rows button[data-status="exchangeable"]')
+    assert group.count() == 1 and group.locator('.count').inner_text() == '2H'
+    assert tab.locator('#rows .correction').count() == 3
+    group.click()
+    page.wait_for_function("()=>document.querySelector('#drawing iframe').contentWindow.ketcher.editor.selection()?.atoms?.length===2")
+    with page.expect_download() as download:
+        tab.locator('#save').click()
+    with Path(download.value.path()).open() as f:
+        records = list(csv.DictReader(f))
+    assert len(records) == 4 and records[-1]['parent_atom_ids'] == '1 5' and records[-1]['expected_h'] == '2'
+    for r in records[:3]:
+        assert abs(float(r['aromatic_reference_ppm']) + float(r['aromatic_correction_ppm']) - float(r['predicted_ppm'])) < 1e-6
+    if len(sys.argv) > 1:
+        tab.screenshot(path=sys.argv[1]+'/resorcinol.png')
     page.locator('#input').fill('C=CCl')
     page.locator('#apply').click()
     tab.get_by_text('3 protons ·', exact=False).wait_for()
     assert tab.locator('#rows .pair').count() == 2
+    assert tab.locator('#rows .limited').count() == 3
     with page.expect_download() as download:
         tab.locator('#save').click()
     with Path(download.value.path()).open() as f:
         paired = [r for r in csv.DictReader(f) if r['unordered_pair'] == 'true']
+    assert all(r['limited_reference'] == 'true' for r in paired)
     assert len(paired) == 2 and all(int(r['pair_structures']) >= 3 and r['pair_solvent'] == 'all' for r in paired)
     assert abs(float(paired[0]['predicted_ppm']) - float(paired[1]['predicted_ppm']) - float(paired[0]['pair_gap_ppm'])) < 1e-6
     tab.locator('#rows .pair').first.click()

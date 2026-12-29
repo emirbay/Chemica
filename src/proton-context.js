@@ -1,4 +1,5 @@
 import { Molecule, Util } from 'openchemlib';
+import { aromaticFeatures } from './proton-aromatic.js';
 
 // A cut HOSE fragment can hide an adjacent carbonyl, double bond or ring.
 // A second set of keys preserves the atom types and ring sizes at the cut.
@@ -18,6 +19,22 @@ function branch(mol, atom, previous, depth) {
   return info + '(' + children.sort().join(',') + ')';
 }
 
+// Distinguish C–OH, C–O–C(=O) and C–O–C even when a key ends at O.
+// A peroxide, phosphate or other heteroatom link must not enter an ether bin.
+function oxygenClass(mol, parent, oxygen) {
+  if (mol.getAllHydrogens(oxygen)) return 'OH';
+  for (let i = 0; i < mol.getConnAtoms(oxygen); i++) {
+    const other = mol.getConnAtom(oxygen, i);
+    if (other === parent || mol.getAtomicNo(other) !== 6) continue;
+    for (let j = 0; j < mol.getConnAtoms(other); j++) {
+      const a = mol.getConnAtom(other, j);
+      if (mol.getAtomicNo(a) === 8 && mol.getConnBondOrder(other, j) === 2) return 'acyl';
+    }
+    return 'ether';
+  }
+  return 'other';
+}
+
 // A plain two-sphere proton fragment can be just H–C. Keep the carbon's
 // bonding and first neighbors even for the least specific match.
 function keysFor(mol, parent, id) {
@@ -33,7 +50,7 @@ function keysFor(mol, parent, id) {
   }
   const pi = i => mol.isAromaticAtom(i) ? 'a' : mol.getAtomPi(i);
   const center = [mol.getAllHydrogens(parent), pi(parent), mol.getAtomCharge(parent)].join('.');
-  const near = [];
+  const near = [], oxygens = [];
   for (let j = 0; j < mol.getConnAtoms(parent); j++) {
     const atom = mol.getConnAtom(parent, j);
     if (mol.getAtomicNo(atom) === 1) continue;
@@ -41,10 +58,14 @@ function keysFor(mol, parent, id) {
     for (let k = 0; k < mol.getConnAtoms(atom); k++) {
       const other = mol.getConnAtom(atom, k);
       if (other !== parent && mol.getAtomicNo(other) !== 1) {
-        outer.push(mol.getConnBondOrder(atom, k) + '.' + mol.getAtomicNo(other));
+        const order = mol.isAromaticBond(mol.getConnBond(atom, k)) ? 'a' : mol.getConnBondOrder(atom, k);
+        outer.push(order + '.' + mol.getAtomicNo(other));
       }
     }
     const number = mol.getAtomicNo(atom);
+    if (number === 8 && pi(parent) === 0 && pi(atom) === 0) {
+      oxygens.push(oxygenClass(mol, parent, atom));
+    }
     const base = [number, pi(atom), mol.getAtomCharge(atom)].join('.');
     near.push([base + '(' + outer.sort().join(',') + ')', base, number]);
   }
@@ -52,6 +73,13 @@ function keysFor(mol, parent, id) {
     for (const [i, prefix] of ['r', 'n', 'p'].entries()) {
       const key = prefix + ':' + center + '/' + near.map(a => a[i]).sort().join('/');
       keys.push({ level: 3, key, refined: true });
+    }
+  }
+  if (oxygens.length) {
+    const suffix = '/' + oxygens.sort().join('+');
+    for (const [source, prefix] of [['b1:', 'o1:'], ['n:', 'ox:']]) {
+      const original = keys.find(k => k.key.startsWith(source));
+      if (original) keys.push({ level: 3, key: prefix + original.key.slice(source.length) + suffix, refined: true });
     }
   }
   return keys;
@@ -95,11 +123,13 @@ export function protonEnvironments(molfile) {
     if (!atom || !ids[i]) throw new Error('Unable to map protons back to the drawing.');
     const element = mol.getAtomLabel(parent);
     const exchangeable = ['O','N','S'].includes(element);
-    const id = exchangeable ? 'exchange-' + atom : ids[i];
+    // Keep every H on a donor together and merge only equivalent donors.
+    const id = exchangeable ? 'exchange-' + (ids[parent] || atom) : ids[i];
     if (!byId.has(id)) {
       byId.set(id, {
         atoms: [], hydrogens: [], count: 0, type: parentType(mol, parent), exchangeable,
         keys: element === 'C' ? keysFor(mol, parent, id) : [],
+        aromatic: element === 'C' && mol.isAromaticAtom(parent) ? aromaticFeatures(mol, parent) : null,
       });
     }
     const group = byId.get(id);

@@ -53,22 +53,25 @@ const template = `
   <div class="foot">
     <details><summary>How to read these estimates</summary>
       <div id="proton-help" hidden>
-        <p>Count gives the number of ¹H nuclei in the drawing for this row. It includes equivalent atoms. The sticks mark predicted shifts. They do not simulate measured areas, line shapes or splitting.</p>
+        <p>Count gives the number of ¹H nuclei in the drawing for this row. It includes equivalent atoms. Equivalent OH, NH and SH sites share a row. The sticks mark predicted shifts. They do not simulate measured areas, line shapes or splitting.</p>
         <p>Protons on the same carbon can be distinct. Rows with the same predicted shift share a stick. OH, NH and SH positions can exchange in solution and have no assigned shift here.</p>
         <p>A pair shows two shift estimates with no assignment to a specific hydrogen. Tied rows share a shift when fewer than three structures support a separation.</p>
         <p>Selecting a solvent uses its median when at least three structures match the same environment. Pooled estimates combine all available data, including unknown solvents. For a pair, the midpoint and separation are checked independently.</p>
         <p>Levels 5 and 4 use HOSE codes and local bond patterns. Level 3 uses the parent carbon and neighboring atoms. Refs counts distinct training structures. SD is the spread of their shifts in ppm.</p>
+        <p>Aromatic C–H rows can include a correction from a regression fitted to ring and substituent patterns across solvents. Refs and SD describe the reference shift before correction. CSV includes both values.</p>
         <p>High needs a level 5 match with at least three structures, SD up to 0.25 ppm and specified stereochemistry. Unordered pairs reach at most Medium. Level 3, a single structure, unresolved shifts or SD above 0.45 ppm give Low. Other matches are Medium.</p>
       </div>
       <div id="carbon-help">
       <p>Each row groups equivalent carbons. Different groups can share a predicted shift. All sticks have equal height. Peak intensities and splitting are outside this model.</p>
-      <p>HOSE codes describe each carbon’s bonded surroundings. Chemica shows the median shift from the most specific matching environment. Refs counts observations. SD is their spread in ppm, available for two or more observations. It does not measure prediction accuracy.</p>
+      <p>HOSE codes describe each carbon’s bonded surroundings. Chemica starts with the median shift from the most specific matching environment. Refs counts observations. SD is their spread in ppm, available for two or more observations. It does not measure prediction accuracy.</p>
       <p><b>Level</b> ranges from 2 to 5. Level 1 is the carbon itself. Level 2 includes its immediate neighbors, and level 5 extends four bonds. “Whole molecule” means the matched fragment contains every heavy atom in this drawing. It does not identify which compounds supplied the observations.</p>
       <p>At levels 2 and 3 Chemica can refine partial matches by checking hydrogen counts, bonding, charge and ring size at the edge of the fragment. This requires at least three distinct reference structures.</p>
+      <p><b>Ridge correction</b> shows how much a regression model changed the reference median using the surrounding bonds and rings. It applies to some partial matches at levels 2–4 on uncharged structures. Level, Refs, SD and confidence describe the HOSE match.</p>
       <p><b>Low</b> includes all matches with SD above 5 ppm and partial level 2 matches. Partial level 3 matches are Low unless at least 10 observations have SD up to 2 ppm.</p>
       <p><b>High</b> requires SD up to 2 ppm and at least 3 observations at level 5 or 10 at level 4. For whole molecules it requires support from at least three structures, estimated from equivalent carbons if needed. Charged drawings and ambiguous relative stereochemistry are capped at Medium.</p>
       <p>Other matches are <b>Medium</b>. Small reference sets can have unknown spread. These ratings describe average performance across groups of matches.</p>
       </div>
+      <p><b>Limited reference data</b> means only one observation supports the shift. There is no measured spread. Confidence rules differ between ¹H and ¹³C.</p>
       <p>Predictions use the structure as drawn, independently of the pH slider.</p>
       <p><a id="data" download>Download the reference index</a> · JSON, gzip</p>
     </details>
@@ -99,22 +102,26 @@ function saveProtons(rows, license, result) {
   const lines = [['group_id', 'parent_atom_ids', 'hydrogen_atom_ids', 'group_type', 'expected_h', 'status',
     'exchangeable', 'unresolved', 'predicted_ppm', 'hose_level', 'observations', 'reference_structures',
     'reference_sd_ppm', 'refined', 'confidence', 'deuterium_present', 'tritium_present', 'ambiguous_stereo', 'source', 'license',
-    'requested_solvent', 'solvent_used', 'unordered_pair', 'pair_gap_ppm', 'pair_structures', 'pair_level', 'pair_solvent']];
+    'requested_solvent', 'solvent_used', 'unordered_pair', 'pair_gap_ppm', 'pair_structures', 'pair_level', 'pair_solvent',
+    'aromatic_reference_ppm', 'aromatic_correction_ppm', 'oxygen_environment', 'limited_reference']];
   for (const row of rows) {
     lines.push([row.id, row.atoms.join(' '), row.hydrogens.join(' '), row.type, row.count, row.status,
       row.exchangeable, row.unresolved, row.ppm, row.level, row.observations, row.structures,
       row.std, row.refined, row.confidence, result.deuterated, result.tritiated, result.ambiguousStereo, result.source, license,
-      result.solvent, row.solventUsed, !!row.unordered, row.pairGap, row.pairStructures, row.pairLevel, row.pairSolvent]);
+      result.solvent, row.solventUsed, !!row.unordered, row.pairGap, row.pairStructures, row.pairLevel, row.pairSolvent,
+      row.referencePpm, row.aromaticCorrection, row.oxygenEnvironment, row.observations == null ? '' : row.observations === 1]);
   }
   download(lines, 'chemica-1h.csv');
 }
 
 function save(rows, license, result) {
   if (result.nucleus === '1H') return saveProtons(rows, license, result);
-  const lines = [['atom_ids', 'carbon_type', 'predicted_ppm', 'hose_level', 'whole_molecule', 'observations', 'reference_sd_ppm', 'source', 'license', 'confidence', 'formal_charges_present', 'deuterium_as_hydrogen', 'refined', 'reference_structures', 'experimental_ppm', 'experimental_source']];
+  const lines = [['atom_ids', 'carbon_type', 'predicted_ppm', 'hose_level', 'whole_molecule', 'observations', 'reference_sd_ppm', 'source', 'license', 'confidence', 'formal_charges_present', 'deuterium_as_hydrogen', 'refined', 'reference_structures', 'experimental_ppm', 'experimental_source', 'limited_reference',
+    'reference_ppm', 'ridge_correction_ppm', 'ridge_family']];
   for (const row of rows) {
     lines.push([row.atoms.join(' '), row.type, row.ppm, row.level, row.saturated ?? '', row.observations, row.std, 'nmrshiftdb2', license, row.confidence, result.hasFormalCharge, result.deuterated,
-      row.refined ?? '', row.structures, row.experimentalPpm, row.experimentalPpm == null ? '' : result.reference.url]);
+      row.refined ?? '', row.structures, row.experimentalPpm, row.experimentalPpm == null ? '' : result.reference.url, row.observations == null ? '' : row.observations === 1,
+      row.referencePpm ?? row.ppm, row.ridgeCorrection, row.ridgeFamily]);
   }
   download(lines, 'chemica-13c.csv');
 }
@@ -303,7 +310,7 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
     get('summary').textContent = proton
       ? [unit(result.protonCount, 'proton'), unit(signals.length, 'assignment'),
         exchanges && exchanges + ' exchangeable', missing && unit(result.unmatched.length, 'unmatched group')].filter(Boolean).join(' · ')
-      : coverage + ' · ' + unit(signals.length, 'assignment') + ' · HOSE';
+      : coverage + ' · ' + unit(signals.length, 'assignment') + (result.method === 'HOSE+ridge' ? ' · HOSE + ridge' : ' · HOSE');
     const showSolvent = proton && solvent !== 'all' && signals.length > 0;
     get('solvent-summary').hidden = !showSolvent;
     if (showSolvent) {
@@ -370,6 +377,21 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
         const source = tableCell(caption);
         source.className = 'solvent-used';
         button.append(source);
+      }
+      const correction = s.ridgeCorrection ?? s.aromaticCorrection;
+      if (correction != null) {
+        const sign = correction < 0 ? '−' : '+';
+        const name = proton ? 'Aromatic' : 'Ridge';
+        const detail = tableCell(name + ' correction ' + sign + Math.abs(correction).toFixed(proton ? 3 : 2) + ' ppm');
+        detail.className = 'correction';
+        button.append(detail);
+        button.title += ' · Reference median ' + s.referencePpm + ' ppm before ' + name.toLowerCase() + ' correction';
+      }
+      if (s.observations === 1) {
+        const note = tableCell('Limited reference data · 1 observation');
+        note.className = 'limited';
+        button.append(note);
+        button.title += ' · Single observation. Spread unavailable.';
       }
       button.onclick = () => select(s.atoms);
       return button;

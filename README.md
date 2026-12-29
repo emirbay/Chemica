@@ -15,11 +15,11 @@ Use **Calculated Values** → **Ionization & pKa** in the editor or open [the Io
 
 Open the [NMR tab](demo/index.html#nmr) beside Ionization & pKa. Choose **Ethanol** and switch to **¹H Proton**. The two predicted carbon-bound shifts account for 3H and 2H. The OH proton appears separately as exchangeable. Select a peak or assignment to locate its atoms. The reported counts come from the drawing. The spectrum omits splitting and measured intensities.
 
-[Version 0.9.1](CHANGELOG.md) expands the ¹H model to 3,950 structures. Choose a solvent to see which assignments have enough matching data. **Pair** marks two estimated CH₂ shifts without a stereospecific assignment. **Tied** marks an unresolved pair. The [validation report](test/proton-0.9.1.md) shows mean absolute errors of 0.247 ppm on the original 86 structures and 0.210 ppm on 300 additional structures held out from the same archive.
+[Version 0.9.2](CHANGELOG.md) distinguishes alcohol, ether and ester environments in the ¹H fallback and adds a correction for aromatic protons. Try `OCCO` to see two equivalent OH sites share a 2H row. Selecting a solvent shows where the estimate uses pooled data. The [validation report](test/proton-0.9.2.md) gives mean absolute errors of 0.243 ppm on 86 molecules and 0.187 ppm on 300 additional molecules. The 3,950 training structures and both test panels come from the same archive.
 
 **¹³C Carbon** remains the default. Choose **Acetone**, then select the methyl peak to see both equivalent carbons in the drawing. Drag across the spectrum to zoom, use **Full range** to reset it, or download the assignments as CSV. Each prediction shows its HOSE level and a qualitative confidence rating. The panel flags limited coverage of charged environments and explains when deuterium is treated as hydrogen.
 
-Version 0.8.2 refines shallow matches using the atoms at the edge of each fragment. Seven charged drawings show published measurements by atom alongside predictions. See the [0.8.2 test report](test/nmr-0.8.2.md) for coverage, errors by confidence level and how to rerun the benchmarks.
+**Version 0.9.3** adds local ridge regression to partial ¹³C HOSE matches. Paste `CCOc1ccc(Cl)c(O)c1` to see the signed corrections. On [5,000 withheld structures](test/nmr-0.9.3.md), mean absolute error fell from 2.705 to 1.858 ppm with unchanged coverage. Seven charged drawings still show separate experimental comparisons. Deploy the full `dist/` folder, including `nmr/13c-ridge.json.gz`. See the [NMR guide](NMR.md) for API and export details.
 
 ```js
 const result = await editor.predictNMR({ nucleus: '1H' });
@@ -266,7 +266,7 @@ npm run test:proton-literature            # ¹H measurements for 15 compounds in
 npm run test:proton-experimental          # original 86 structures with ¹H assignments
 npm run test:proton-experimental -- --fresh     # 300 additional structures
 npm run test:proton-experimental -- --solvents  # use eligible reported solvents
-npm run test:nmr                          # ¹³C HOSE model and browser panel
+npm run test:nmr                          # ¹³C HOSE and ridge models, browser panel
 npm run test:nmr-benchmark                # 29 reference shifts and a survey of 40 drawings
 npm run test:nmr-ions                     # 221 withheld net ions
 npm run test:nmr-experimental             # 5,000 withheld structures with assigned shifts

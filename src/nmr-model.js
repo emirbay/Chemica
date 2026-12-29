@@ -1,4 +1,5 @@
 import { Molecule, Util } from 'openchemlib';
+import { carbonGraph, correctCarbon } from './carbon-ridge.js';
 import { carbonEnvironments, rimKey } from './nmr-context.js';
 
 // Calibrated on the 615 CDCl3 structures. A category describes a group of
@@ -113,7 +114,7 @@ function lookup(id, levels, mol, atom, equivalents, charged, ambiguous) {
   return null;
 }
 
-export function predict({ molfile, carbonAtoms, deuterated, hasFormalCharge }, levels) {
+export function predict({ molfile, carbonAtoms, deuterated, hasFormalCharge }, levels, ridge = null) {
   const mol = Molecule.fromMolfile(molfile);
   mol.removeExplicitHydrogens();
   mol.ensureHelperArrays(Molecule.cHelperNeighbours);
@@ -141,13 +142,14 @@ export function predict({ molfile, carbonAtoms, deuterated, hasFormalCharge }, l
     }
     groups.get(id).atoms.push(atom);
   });
+  const nodes = ridge && !hasFormalCharge ? carbonGraph(mol) : null;
   const signals = [], unmatched = [];
   for (const [id, { index, ...group }] of groups) {
     group.atoms.sort((a,b) => a-b);
     const observed = comparison?.shifts.get(id);
     if (observed != null) group.experimentalPpm = observed;
     const match = lookup(id, levels, mol, index, group.atoms.length, hasFormalCharge, ambiguous);
-    if (match) signals.push({ ...group, ...match });
+    if (match) signals.push({ ...group, ...correctCarbon(match, ridge, nodes, index) });
     else unmatched.push(group);
   }
   signals.sort((a,b) => b.ppm - a.ppm || a.atoms[0] - b.atoms[0]);
@@ -159,7 +161,8 @@ export function predict({ molfile, carbonAtoms, deuterated, hasFormalCharge }, l
   if (ambiguous) warnings.push('Relative stereochemistry is unspecified. Draw the stereobonds to distinguish possible assignments.');
   const reference = comparison?.reference ?? null;
   return {
-    nucleus: '13C', method: 'HOSE', source: 'nmrshiftdb2', carbonCount: carbonAtoms.length,
+    nucleus: '13C', method: signals.some(s => s.ridgeCorrection != null) ? 'HOSE+ridge' : 'HOSE',
+    source: 'nmrshiftdb2', carbonCount: carbonAtoms.length,
     signals, unmatched, warnings, reference, hasFormalCharge, deuterated, ambiguousStereo: ambiguous,
   };
 }

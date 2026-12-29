@@ -1,6 +1,8 @@
 # Chemica 0.9.1 · ¹H reference data and validation
 
-Chemica now uses 3,950 training structures. On the original 86 molecules, **mean absolute error fell from 0.3164 to 0.2473 ppm**. On 300 additional molecules held out before indexing, the error was **0.2100 ppm**. Both panels come from the same archive as training. The two external checks below use measurements from other sources.
+This report describes the 0.9.1 source tree and its reproduction commands. See [0.9.2 results](proton-0.9.2.md) for the revised model.
+
+Chemica 0.9.1 uses 3,950 training structures. On the original 86 molecules, **mean absolute error fell from 0.3164 to 0.2473 ppm**. On 300 additional molecules held out before indexing, the error was **0.2100 ppm**. Both panels come from the same archive as training. The two external checks below use measurements from other sources.
 
 See the [NMR guide](../NMR.md) for the panel and JavaScript API. The [0.9.0 report](proton-0.9.0.md) describes the earlier model.
 

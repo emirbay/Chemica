@@ -20,7 +20,8 @@ section,.foot,#status{padding:16px 18px}
 #conditions{margin:12px 18px 0;font-size:13px;font-weight:550}
 #solvent{font:inherit;font-weight:500;border:1px solid #cddae4;border-radius:6px;color:inherit;background:white;padding:6px 9px;min-width:140px;cursor:pointer}
 #solvent-summary{color:#28598f}
-.solvent-used{grid-column:1/-1;font-size:11.5px;color:var(--low)}
+.solvent-used,.correction,.limited{grid-column:1/-1;font-size:11.5px;color:var(--low);text-align:left}
+.limited{font-weight:500;color:#8d530c}
 #status{min-height:180px;color:var(--low);line-height:1.6}
 #retry{display:block;margin-top:12px}
 .spread,.tools,.heading,.key,.type{display:flex;align-items:center;gap:7px}

@@ -20,8 +20,15 @@ data/nmr-expand.mjs and test/nmr-0.8.2.md in the Chemica repository.
 https://nmrshiftdb.nmr.uni-koeln.de/nmrshiftdbhtml/t1.html
 Source SD SHA-256 0e86688360e23c88ccf0eb82a1251315fa57ec6f5b376dc8886f3311793a0afe
 
+13c-ridge.json.gz contains six sets of ridge regression coefficients derived
+from the same nmrshiftdb2 snapshot and available under the same Database
+License. Chemica 0.9.3 fits 128,590 assigned carbon shifts from 12,680
+uncharged structures. See data/carbon-prepare.mjs, data/carbon-fit.mjs
+and test/nmr-0.9.3.md for the training split and experimental validation.
+The compressed JSON is available alongside this notice.
+
 1h.json.gz is a separate derivative database under the same nmrshiftdb2
-Database License. Chemica 0.9.1 uses 3,950 training structures from the
+Database License. Chemica 0.9.2 uses 3,950 training structures from the
 SD snapshot above, including 3,258 additions cross-checked against the
 nmrshiftdb2.xml and nmrshiftdb.sql.gz exports available at
 https://sourceforge.net/projects/nmrshiftdb2/files/data/
@@ -30,11 +37,14 @@ SQL gzip SHA-256 14dd53d9ed5e3546742e6a9bbb5fd9af8217b5fd7c75bc59f273bf097990ffe
 Each entry contains the median shift, contributing structure count and
 sample SD in ppm (null if unavailable), optionally followed by the median
 geminal separation and its structure count. Solvent subsets use the same
-format. The compressed JSON file beside this notice provides the data in
-machine-readable form. The source-derived test files
+format. Version 3 of the index also contains separate oxygen environments
+and coefficients of a robust ridge regression for aromatic C-H sites
+fitted to these same training structures. The compressed JSON file beside
+this notice provides the data in machine-readable form. The test files
 test/proton-{training,calibration,test,fresh}.json.gz use the same license.
-See data/proton-prepare.py, data/proton-sources.py, data/proton-index.mjs
-and test/proton-0.9.1.md for selection, grouping and evaluation details.
+See data/proton-prepare.py, data/proton-sources.py, data/proton-index.mjs,
+data/proton-aromatic-fit.mjs and test/proton-0.9.2.md for selection,
+grouping and evaluation details.
 
 The carbon lookup adapts nmr-predictor 1.2.0 by cheminfo, MIT license.
 See LICENSE-nmr-predictor.txt. The browser worker uses OpenChemLib,

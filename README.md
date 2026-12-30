@@ -5,6 +5,23 @@ Chemica is a browser-based chemical structure editor designed for seamless integ
 Built on Ketcher and Indigo WebAssembly, Chemica performs chemistry operations directly in the browser without requiring external chemistry services. It provides a JavaScript API compatible with common Marvin JS workflows and dedicated Oracle APEX plug-ins.
 The drawing engine is [Ketcher](https://github.com/epam/ketcher) with Indigo (Apache 2.0).
 
+## 3D structure and conformers
+
+Open the [3D tab](demo/index.html#3d) in **Chemica 0.10.2**. Choose **Octane** to try the local ML ranker, or **Butane** to compare three optimized shapes. Pick two atoms for a distance, or three for an angle with the vertex second. Rotate, zoom, switch between ball and stick and space filling, or export the current MOL or all retained conformers as SDF.
+
+Choose **Sodium acetate** to inspect separate components. The space between them is arbitrary. For measured metal complexes use **Open 3D file** with a Cartesian MOL or SDF, such as the [gadolinium example](test/fixtures/gd-2010799.mol). Chemica reads those positions directly and leaves the drawing unchanged. The generator cannot predict metal coordination.
+
+```js
+// Live panel for a host page with a <div id="viewer"></div>
+const viewer = Chemica.mount3D(document.getElementById('viewer'), editor);
+
+// Or generate coordinates directly without mounting a viewer.
+const shapes = await editor.generateConformers();
+if (shapes) console.log(shapes.conformers[(shapes.mlOrder ?? shapes.diverseOrder)[0]].molfile, shapes.warnings);
+```
+
+The worker loads OpenChemLib and its parameter tables from `dist/conformers/` on demand. Automatic sampling tries 10–50 candidates depending on flexibility and size. For eligible molecules, **ML + diversity** suggests a first shape using an XGBoost model and crystal torsion statistics. You can also select **Diverse first** or **Lowest energy first**. Relative MMFF94 energies apply within one generated component. Unspecified stereochemistry can produce one possible configuration in the 3D export. See the [3D guide](3D.md) and [evaluation on 5,000 experimental crystals](test/conformers-0.10.2.md).
+
 ## Ionization and pKa
 
 Use **Calculated Values** → **Ionization & pKa** in the editor or open [the Ionization & pKa tab of the demo](demo/index.html#ionization) on your local server. The panel detects acidic and basic groups, distinguishes 1,030 reference compounds from estimates and previews protonation, charge distribution and predicted logD across pH 0–14. All calculations run in the browser.
@@ -219,7 +236,7 @@ const losses = await editor.getExportWarnings('mol');   // [] when nothing is lo
 
 ### Double bonds
 
-A double bond whose E/Z geometry the source does not state, such as `CC=CC`, is drawn crossed and stays unspecified in every format. A stated geometry (`C/C=C/C`) is drawn and kept. This holds for SMILES, InChI and files without coordinates; in a file with coordinates the drawing states the geometry. A wavy bond likewise means "unknown" and never becomes a definite stereocenter.
+A double bond whose E/Z geometry the source does not state, such as `CC=CC`, is drawn crossed and stays unspecified in ordinary 2D exports. The 3D conformer panel warns when it chooses one possible geometry for an export. A stated geometry (`C/C=C/C`) is drawn and kept. This holds for SMILES, InChI and files without coordinates; in a file with coordinates the drawing states the geometry. A wavy bond likewise means "unknown" and never becomes a definite stereocenter.
 
 Plain SMILES and SMARTS are written without the cis or trans of double bonds in rings of eight or more atoms. Exporting such a drawing shows a notice; use `cxsmiles`, `mol` or `mrv` to keep it.
 
@@ -258,6 +275,7 @@ python3 -m pip install -r test/requirements-ci.txt
 python3 -m playwright install chromium
 npm run test:lock                          # lockfile covers macOS, Windows, Linux
 npm test                                   # API, buttons and round trips
+npm run test:3d                           # 3D geometry, stereochemistry, viewer and exports
 npm run test:ionization                   # pKa, protonation, charts and panel
 npm run test:pka                          # 352 pKa measurements and historical comparison
 npm run test:logd                         # 231 experimental shake-flask measurements

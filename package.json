@@ -1,6 +1,6 @@
 {
   "name": "chemica",
-  "version": "0.9.3",
+  "version": "0.10.2",
   "private": true,
   "type": "module",
   "description": "Embeddable chemical structure editor with a Marvin JS compatible API",
@@ -15,6 +15,7 @@
     "test:proton": "node test/proton-model.mjs && python3 test/proton.py",
     "test:proton-literature": "node test/proton-literature.mjs",
     "test:proton-experimental": "node test/proton-experimental.mjs",
+    "test:3d": "node test/conformers.mjs && python3 test/conformers.py",
     "test:nmr": "node test/nmr-model.mjs && python3 test/nmr.py",
     "test:nmr-benchmark": "python3 test/nmr-benchmark.py",
     "test:nmr-ions": "node test/nmr-experimental.mjs test/nmr-ions.json.gz",

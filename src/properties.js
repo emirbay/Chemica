@@ -1,3 +1,4 @@
+import { SYMBOLS } from './elements.js';
 /*
  * Molecular properties of a drawing.
  *
@@ -130,8 +131,6 @@ const DONOR = '[N!H0v3,N!H0+v4,OH+0,SH+0,nH+0]';
 const NOT_AT_END = '!$(*#*)&!D1&!$(C(F)(F)F)&!$(C(Cl)(Cl)Cl)&!$(C(Br)(Br)Br)&!$(C([CH3])([CH3])[CH3])&!$([CH3])';
 const ROTATABLE = `[${NOT_AT_END}&!$([CD3](=[N,O,S])-!@[#7,O,S!D1])&!$([#7,O,S!D1]-!@[CD3]=[N,O,S])&!$([CD3](=[N+])-!@[#7!D1])&!$([#7!D1]-!@[CD3]=[N+])]-,:;!@[${NOT_AT_END}]`;
 
-const SYMBOLS = ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe '
-  + 'Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' ');
 const numberOf = new Map([...SYMBOLS.map((s, i) => [s, i + 1]), ['D', 1], ['T', 1]]);
 const USUAL = { B: 3, C: 4, N: 3, O: 2, P: 3, S: 2, As: 3, Se: 2, Te: 2, Si: 4 };
 

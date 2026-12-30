@@ -4,6 +4,7 @@
  */
 import { KetSerializer, prepareStructToRender, Struct, Vec2 } from 'ketcher-core';
 import { checkStructure } from './check.js';
+import { conformerInput, runConformers } from './conformers.js';
 import { nmrInput, predictShifts } from './nmr.js';
 import { ionization } from './ionization.js';
 import { references } from './pka-data.js';
@@ -462,6 +463,10 @@ export class Sketch {
   }
 
   /** Predicted ¹³C or ¹H shifts in ppm, grouped by equivalent editor sites. */
+  generateConformers(options) {
+    return this.#queue(() => conformerInput(this.#k.editor.struct(), this.#provider.service, options)).then(runConformers);
+  }
+
   predictNMR(options) {
     return this.#queue(() => nmrInput(this.#k.editor.struct(), this.#provider.service, options)).then(predictShifts);
   }

@@ -1,0 +1,16 @@
+Chemica conformer ranking model, version 0.10.2
+
+The ranker uses XGBoost trees trained offline. Its inputs include relative
+MMFF94 energy, shape and empirical torsion statistics. The browser evaluates
+compiled tree tables locally. The included ONNX model is for interoperability.
+
+Experimental training and evaluation references come from the Crystallography
+Open Database (https://www.crystallography.net/cod/), via the processed COD
+conformer archive documented at https://github.com/dkoes/conformer_analysis.
+The validation package identifies individual crystal records and publication
+DOIs. See test/conformers-0.10.2.md and test/conformer-ml/README.md for the
+training split, methods and limitations.
+
+The suggestions compare conformers of one molecule. They do not determine
+crystal packing, solution populations or metal coordination geometry.
+OpenChemLib is distributed under the accompanying LICENSE-openchemlib.txt.

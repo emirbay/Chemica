@@ -1,5 +1,27 @@
 # Chemica release notes
 
+## 0.10.2 · Conformer search and ML ranking
+
+- Try **Octane** in the 3D tab. Automatic sampling now tries up to 10, 20, 32 or 50 candidates depending on size and flexibility. A timed-out search offers a five-candidate retry.
+- **ML + diversity** uses a local XGBoost model with empirical torsion statistics. The API keeps energy-sorted rows and adds an optional `mlOrder`. SDF exports include the ML rank when available. See the [3D guide](3D.md).
+- Added a check against the drawn wedges to catch reversed handedness in symmetric ring systems.
+- On 4,949 valid pairs from 5,000 experimental crystals, mean first-choice RMSD went from 0.989 to 0.969 Å. Full-set coverage within 1 Å went from 87.78% to 88.66%. The [evaluation](test/conformers-0.10.2.md) includes failures and a separate 100-molecule browser test.
+
+## 0.10.1 · Separate fragments, imported coordinates and conformer ranking
+
+- The 3D tab shows up to eight fragments independently. Select a component to inspect its shapes. The overview labels arbitrary spacing, blocks cross-fragment measurements and omits combined energies. Metal coordination requires supplied coordinates.
+- **Open 3D file** reads Cartesian MOL and SDF records, including metal complexes. Try the [experimental Gd example](test/fixtures/gd-2010799.mol). JavaScript hosts can call `Chemica.read3D(text)` or `panel.load3D(text)`. See the [integration guide](3D.md).
+- Auto sampling increases the candidate limit from 10 to 20 at three rotatable bonds. The panel can show a representative choice and diverse alternatives, or strict energy order. The API retains energy order and exposes `diverseOrder`.
+- Fixed a sulfur double bond being interpreted as a single bond, empty torsion searches and globally reversed stereocenters. The worker checks original bond orders, charges and isotopes before returning a model.
+- On 297 paired experimental structures the number with a shape within 1 Å rose from 256 to 260. First-choice hits stayed at 176. The corrected build produced valid results for 300/300 and a further 50/50 unused crystals. See [methods, results and limitations](test/conformers-0.10.1.md).
+
+## 0.10.0 · 3D viewer and conformer generation
+
+- The new **3D** tab generates and optimizes up to 20 candidates for a connected organic molecule. It ranks distinct shapes by relative MMFF94 energy and flags unspecified stereochemistry. The calculation runs locally and leaves the drawing intact.
+- Rotate, zoom, toggle hydrogens and display style, link selections to the 2D editor, measure distances and angles, or export 3D MOL and SDF files.
+- Embed the panel with `Chemica.mount3D` or request coordinates through `editor.generateConformers`. Serve the entire `dist/` tree including `conformers/`. See [integration and limitations](3D.md).
+- The new `npm run test:3d` CI step checks the browser and exports with RDKit. The [local validation](test/conformers-0.10.0.md) retained 171 conformers from 80 drawings and checked 2,710 bonds. Existing NMR and ionization models are unchanged.
+
 ## 0.9.3 · Carbon NMR prediction
 
 - Added six ridge regression models for partial ¹³C HOSE matches. The worker runs locally in the browser. Whole-molecule, level 5 and High-confidence matches keep their reference values. Charged molecules, the ¹H predictor and pKa are unchanged.

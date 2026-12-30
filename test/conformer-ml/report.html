@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chemica · Experimental conformer comparison · 5,000 crystals</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#1b303c;background:#f4f7f7;font:15px/1.5 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1080px;padding:26px 30px;margin:auto}header{background:#142e3c;color:white}
+header>div{padding-block:34px}header p{margin:8px 0 0;color:#c3d8df}small,footer{color:#46616d;font-size:13px}
+h1{font-size:clamp(25px,4vw,38px);letter-spacing:-.035em;line-height:1.15;margin:14px 0 0}
+h2{font-size:21px;margin:0 0 10px;letter-spacing:-.02em}
+.kicker{font-size:12px;letter-spacing:.14em;color:#85e3d4;font-weight:700}
+section{background:#fff;padding:24px 26px;border:1px solid #d9e3e7;border-radius:14px;margin:0 0 18px}
+.sub{color:#46616d;margin:4px 0 14px}p{margin:10px 0}.flex{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between}
+select,input,button{border:1px solid #becdd4;border-radius:7px;padding:8px 10px;color:inherit;background:white;max-width:100%;font:inherit}
+input{flex:1 1 235px;min-width:0}button:enabled{cursor:pointer}button:enabled:hover{background:#eaf3f5}button:disabled{opacity:.45}
+table{border-collapse:collapse;white-space:nowrap;min-width:100%;font-size:14px}th,td{text-align:right;padding:9px 8px;border-bottom:1px solid #e6eef1}
+th{font-weight:600;color:#526e7b}th:first-child,td:first-child{text-align:left;padding-left:0}
+.scroll{overflow:auto;margin:8px 0 14px}
+#methods tr:last-child{background:#e8f8f5;color:#00665e;font-weight:620}
+.chart{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin:18px 0 22px}
+.bar{display:grid;grid-template-columns:48px 1fr 55px;gap:7px;align-items:center;font-size:13px;margin-top:6px}
+.track{background:#edf1f3;border-radius:3px;overflow:hidden;height:13px}.fill{height:100%;background:#7392ad}
+.bar:last-child .fill{background:#008577}.metric{font-weight:650}.val{text-align:right}
+#note{color:#355360}a{color:#076477}code{font-size:12px;display:block;max-width:230px;overflow:hidden;text-overflow:ellipsis}
+tr.expand td{text-align:left;white-space:normal;overflow-wrap:anywhere;background:#f5f9fa;padding:14px}.expand code{max-width:none;white-space:normal}
+details summary{cursor:pointer;font-weight:600}#pager{font-size:14px}#pager button{padding:4px 10px}
+@media(max-width:720px){.chart{grid-template-columns:1fr;gap:14px}main,header>div{padding:18px 12px}section{padding:16px 14px}input,select{font-size:14px}.flex{gap:6px}h2{font-size:18px}table{font-size:13px}}
+</style>
+<header><div><div class="kicker">CHEMICA &nbsp; / &nbsp; 0.10.2 &nbsp; / &nbsp; 3D</div>
+<h1>Predicted shapes vs. 5,000 crystals</h1>
+<p>Heavy-atom RMSD after alignment · Lower values indicate a closer fit</p></div></header>
+<main>
+<section>
+<div class="flex"><h2>How often did a shape fall within 1 Å?</h2>
+<select aria-label="Rotatable bonds" id="group"><option value="all">All paired molecules</option><option value="0">0–2 rotatable bonds</option><option value="3">3–5 rotatable bonds</option><option value="6">6+ rotatable bonds</option></select></div>
+<p class="sub" id="size"></p><div class="chart" id="bars"></div>
+<div class="scroll"><table><thead><tr><th>Ordering</th><th>Mean first</th><th>Median first</th><th>First ≤1 Å</th><th>Top 3 ≤1 Å</th><th>Any ≤1 Å</th></tr></thead><tbody id="methods"></tbody></table></div>
+<p id="note"></p>
+<small>“Any” measures what the entire search found, including shapes that a user might never select. The final three rows use exactly the same retained shapes. Their ordering changes which appear first.</small>
+</section>
+<section><h2>Coverage and separate browser check</h2><p id="coverage"></p><p id="audit"></p>
+<details><summary>How the comparison works</summary>
+<p>We reserved 5,000 unique molecules from the Crystallography Open Database. The two training sets and the test set share no COD IDs, connectivity keys or publications by DOI. The training archive contained earlier predictions on 650 molecules, with torsion statistics from a separate 1,974 crystals.</p>
+<p>The worker received a new 2D drawing from isomeric SMILES. The 0.10.1 policy retained candidates from the first 10 or 20 attempts. The 0.10.2 policy sampled up to 50 and pruned its own set. The primary search used a shared candidate stream. We repeated 271 searches after adding a handedness check in symmetric rings. Fresh searches can vary even with the same seed.</p>
+<p>RDKit recovered the molecular graph and stereochemistry from exported coordinates. Alignment allowed symmetry, translation and rotation, with no reflections. A separate calculation verified the fitted distances. The table uses molecules with valid results for both methods. The coverage figures count a failed structure as a miss. Rotatable-bond groups use RDKit counts. The generator uses OpenChemLib, whose count can differ.</p>
+<p>A crystal records one geometry influenced by its surroundings. These tests cover neutral, connected organic molecules with 6–32 heavy atoms. They do not establish accuracy in solution, in a protein, for salts or for metal coordination.</p>
+</details></section>
+<section><h2>Explore individual molecules</h2>
+<div class="flex"><input id="query" type="search" aria-label="Find a molecule" placeholder="Search COD number, DOI or SMILES">
+<select id="filter" aria-label="Which molecules"><option value="all">All results</option><option value="better">First choice improved</option><option value="worse">First choice worsened</option><option value="miss">No shape within 1 Å</option><option value="fail">Invalid or unavailable</option></select>
+<select id="sort" aria-label="Sort by"><option value="archive">Archive order</option><option value="best">Largest improvements</option><option value="worst">Largest regressions</option><option value="high">Highest first RMSD</option></select></div>
+<div class="scroll"><table><thead><tr><th>COD record</th><th>Rotors</th><th>Prior first</th><th>New first</th><th>New closest</th><th>Kept</th><th>Structure</th></tr></thead><tbody id="list"></tbody></table></div>
+<div class="flex" id="pager"><span id="count" aria-live="polite"></span><div><button id="prev">Previous</button> <button id="next">Next</button></div></div>
+</section>
+<footer>RMSD in ångströms. Source records from the <a href="https://www.crystallography.net/cod/">Crystallography Open Database</a> via the <a href="https://github.com/dkoes/conformer_analysis">processed conformer archive</a>. This report runs offline. Links open the source records.</footer>
+</main>
+<script>
+const data=/*SUMMARY*/, rows=/*ROWS*/, audit=/*AUDIT*/;
+const $=id=>document.getElementById(id), pct=(hits,n)=>(100*hits/n).toFixed(1)+'%', ang=x=>x==null?'—':x.toFixed(3)+' Å';
+const names=['0.10.1 · Diverse','0.10.2 · Energy','0.10.2 · Diverse','0.10.2 · ML + diversity'];
+const methods=['prior','energy','diverse','ml'];
+function render(){
+ const all=$('group').value==='all',t=all?data.paired:data.by_rotors[$('group').value], n=t.ml.n;
+ $('size').textContent=n.toLocaleString('en-US')+' molecules with valid predictions from both methods.';
+ $('bars').innerHTML=['first','top3','best'].map((m,i)=>'<div><div class="metric">'+['First choice','Best of first three','Best of entire search'][i]+'</div>'+['prior','ml'].map((k,j)=>{
+ const v=pct(t[k][m].hits1,n);
+ return '<div class="bar"><span>0.10.'+(j+1)+'</span><div class="track"><div class="fill" style="width:'+v+'"></div></div><span class="val">'+v+'</span></div>'
+ }).join('')+'</div>').join('');
+ $('methods').innerHTML=methods.map((k,j)=>'<tr><td>'+names[j]+'</td><td>'+ang(t[k].first.mean)+'</td><td>'+ang(t[k].first.median)+'</td>'+['first','top3','best'].map(m=>'<td>'+pct(t[k][m].hits1,n)+'</td>').join('')+'</tr>').join('');
+ const f=data.delta['prior-ml'].first;
+ $('note').textContent=all?'Change in mean first-choice RMSD was '+ang(f.rmsd_change)+' (paired 95% bootstrap interval '+ang(f.ci[0])+' to '+ang(f.ci[1])+'). '+f.gained+' molecules moved inside 1 Å and '+f.lost+' moved outside.':'Of '+n+' molecules, '+t.ml.first.hits1+' had a first choice within 1 Å and '+t.ml.best.hits1+' had a match somewhere in the full set.';
+}
+$('group').onchange=render;render();
+const a=data.all.ml;
+$('coverage').textContent='Across all 5,000 inputs, '+a.valid+' gave verified predictions and '+(5000-a.valid)+' were unavailable or failed a check. Counting failures as misses, '+pct(a.first.hits1,5000)+' matched within 1 Å on the first choice and '+pct(a.best.hits1,5000)+' matched somewhere in the set.';
+$('audit').textContent='With 100 additional molecules entered through the Chromium editor, '+audit.valid+' returned verified results. The first choice matched within 1 Å for '+audit.ml_first.hits1+' and at least one retained shape matched for '+audit.best.hits1+'.';
+let offset=0;
+function list(){
+ const q=$('query').value.toLowerCase().trim(), f=$('filter').value, s=$('sort').value;
+ const delta=r=>r[6]-r[5];
+ const subset=rows.filter(r=>{
+  if(q && !r.slice(0,3).some(x=>x.toLowerCase().includes(q)))return false;
+  const valid=r[5]!=null && r[6]!=null;
+  return f==='all'||(f==='fail'&&!valid)||(f==='better'&&valid&&delta(r)<-1e-6)||(f==='worse'&&valid&&delta(r)>1e-6)||(f==='miss'&&r[7]!=null&&r[7]>1);
+ });
+ if(s!=='archive')subset.sort((a,b)=>{
+   const v=r=>s==='high'?-(r[6]??-1):r[5]==null||r[6]==null?Infinity:delta(r)*(s==='best'?1:-1);
+   return v(a)-v(b);
+ });
+ $('list').replaceChildren();
+ for(const r of subset.slice(offset,offset+12)){
+  const tr=$('list').insertRow(), link=document.createElement('a');
+  link.href='https://www.crystallography.net/cod/'+r[0]+'.html';link.textContent=r[0];tr.insertCell().append(link);
+  for(const x of [r[3],ang(r[5]),ang(r[6]),ang(r[7]),r[8]??'—'])tr.insertCell().textContent=x;
+  const b=document.createElement('button');b.textContent='Details';b.setAttribute('aria-expanded','false');tr.insertCell().append(b);
+  b.onclick=()=>{
+   if(tr.nextElementSibling?.className==='expand'){tr.nextElementSibling.remove();b.setAttribute('aria-expanded','false');return}
+   const t=document.createElement('tr');t.className='expand';const cell=t.insertCell();cell.colSpan=7;
+   const doi=document.createElement('a');doi.href='https://doi.org/'+r[1];doi.textContent=r[1];cell.append(doi,' · '+r[4]+' heavy atoms');
+   const code=document.createElement('code');code.textContent=r[2];cell.append(code);
+   if(r[9]!=='ok'||r[10]!=='ok')cell.append('0.10.1 — '+r[10]+' · 0.10.2 — '+r[9]);
+   tr.after(t);b.setAttribute('aria-expanded','true');
+  }
+ }
+ $('count').textContent=(subset.length?offset+1:0)+'–'+Math.min(offset+12,subset.length)+' of '+subset.length;
+ $('prev').disabled=!offset;$('next').disabled=offset+12>=subset.length;
+}
+$('prev').onclick=()=>{offset-=12;list()};$('next').onclick=()=>{offset+=12;list()};
+for(const id of ['filter','sort','query'])$(id).oninput=()=>{offset=0;list()};list();
+</script></html>

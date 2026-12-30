@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   test:
-    name: Editor, APEX, ionization and NMR
+    name: Editor, APEX, ionization, NMR and 3D
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     steps:
@@ -36,6 +36,9 @@ jobs:
       - name: Build Chemica from source
         id: build
         run: npm run build
+      - name: 3D viewer, geometry and stereochemistry
+        timeout-minutes: 5
+        run: npm run test:3d
       - name: ¹³C NMR model, browser and assigned reference shifts
         timeout-minutes: 5
         run: |

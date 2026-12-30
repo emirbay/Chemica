@@ -1,0 +1,10 @@
+Bundled license information:
+
+openchemlib/dist/openchemlib.js:
+  /**
+   * openchemlib - Manipulate molecules
+   * @version v9.26.0
+   * @date 2026-11-11T15:39:41.578Z
+   * @link https://github.com/cheminfo/openchemlib-js
+   * @license BSD-3-Clause
+  */

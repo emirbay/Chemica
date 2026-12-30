@@ -25,6 +25,17 @@ await build({
   bundle: true, format: 'esm', minify: true, target: 'es2022', legalComments: 'linked',
 });
 
+// Conformer generation and the force-field tables load only on a 3D request.
+await build({
+  entryPoints: ['src/conformer-worker.js'], outfile: `${out}/conformers/worker.js`,
+  bundle: true, format: 'esm', minify: true, target: 'es2022', legalComments: 'linked',
+});
+// The worker includes precompiled trees. Also distribute the portable ONNX model.
+await cp('data/conformers/ranker.onnx', `${out}/conformers/ranker.onnx`);
+await cp('data/conformers/NOTICE.txt', `${out}/conformers/NOTICE.txt`);
+await cp('node_modules/openchemlib/dist/resources.json', `${out}/conformers/resources.json`);
+await cp('node_modules/openchemlib/LICENSE', `${out}/conformers/LICENSE-openchemlib.txt`);
+
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 const client = { define: { CHEMICA_VERSION: JSON.stringify(version) }, bundle: true, minify: true, target: 'es2020', logLevel: 'error', entryPoints: ['src/chemica.js'] };
 await build({ ...client, format: 'iife', outfile: `${out}/chemica.js` });

@@ -5,7 +5,13 @@ Chemica is a browser-based chemical structure editor designed for seamless integ
 Built on Ketcher and Indigo WebAssembly, Chemica performs chemistry operations directly in the browser without requiring external chemistry services. It provides a JavaScript API compatible with common Marvin JS workflows and dedicated Oracle APEX plug-ins.
 The drawing engine is [Ketcher](https://github.com/epam/ketcher) with Indigo (Apache 2.0).
 
-## New in 0.11.2 · Measured NMR spectra
+## New in 0.11.3 · Proton lines and multiplets
+
+Choose **1-Bromobutane → ¹H Proton → Load measured spectrum** in the [NMR demo](demo/index.html#nmr). Expand **Detected peaks** and click **1.4641** to inspect a sextet with an estimated spacing of 7.42 Hz. Amber candidates stay out of the comparison until selected. Export individual lines or selected groups.
+
+The [same 54 experimental spectra](test/nmr-0.11.3.md) gave **67.14%** individual line recovery including review candidates, up from 39.46%. A few spectra account for most of the gain. Treat the [multiplet labels](NMR.md#identify-proton-multiplets) as suggestions.
+
+## Measured NMR spectra
 
 Choose **1-Bromobutane** in the [demo](demo/index.html#nmr) and select **Load measured spectrum**. Switch between **¹H** and **¹³C** to try either experimental trace. Open a processed 1D JCAMP-DX file, review detected peaks, drag to integrate a region and compare selected centres to the predicted positions. Each file is processed locally in the browser.
 

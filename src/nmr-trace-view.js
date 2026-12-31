@@ -43,16 +43,20 @@ export const traceMarkup = `
       <details id="detection">
         <summary id="trace-count">Detected peaks</summary>
         <div class="trace-fields">
+          <label id="trace-method">Detection<select id="trace-detection"><option value="adaptive">Adaptive</option><option value="fixed">Fixed</option></select></label>
           <label>Min height %<input id="trace-min" type="number" min="0" max="100" step="any"></label>
           <label>Noise × σ<input id="trace-noise" type="number" min="0" max="100" step="any"></label>
           <label>Join ≤ ppm<input id="trace-gap" type="number" min="0" max="10" step="any"></label>
           <label>Polarity<select id="trace-polarity"><option value="positive">Positive</option><option value="negative">Negative</option><option value="both">Both</option></select></label>
           <button id="trace-pick">Detect</button>
         </div>
+        <label id="trace-wide-label"><input id="trace-wide" type="checkbox"> Try wider doublets up to 18 Hz</label>
         <p class="sub" id="trace-stats"></p>
-        <p class="sub">Nearby lines form a single centre. Set Join to 0 for individual lines. Uncheck solvent or unwanted peaks before comparing.</p>
-        <div class="spread" id="trace-actions"><button id="trace-all"></button><button id="trace-save">↓ Peaks CSV</button></div>
+        <p class="sub" id="trace-help">Nearby lines form a single centre. Set Join to 0 for individual lines. Uncheck solvent or unwanted peaks before comparing.</p>
+        <div class="spread" id="trace-actions"><button id="trace-all"></button><div class="tools"><button id="line-save">↓ Lines CSV</button><button id="trace-save">↓ Peaks CSV</button></div></div>
         <div id="trace-list"></div>
+        <div id="pattern-info" role="status" hidden></div>
+        <p class="sub" id="pattern-help" hidden></p>
       </details>
       <div class="spread" id="trace-submit"><span id="trace-selected"></span><button id="trace-compare">Compare selected</button></div>
       <p id="trace-hint" class="sub"></p>
@@ -92,6 +96,22 @@ export const traceStyle = `
 #trace-list button,#regions button{padding:3px;border:0;background:#f2f6fc;font-size:12px}
 #trace-list>div:first-child,#regions>div:first-child{color:var(--low);background:white;position:sticky;top:0}
 #trace-submit{font-weight:550}
+#trace-wide-label{display:flex;align-items:center;gap:4px}
+#trace-list.patterns{max-height:250px}
+#trace-list.patterns>div{grid-template-columns:20px 1fr .9fr .55fr 1.25fr 1fr}
+#trace-list.patterns>div>span:nth-child(5){font-weight:550;color:#245182}
+#trace-list>div[data-review=true]{background:#fff8ee}
+#trace-list>div[data-review=true] button{background:#fff1dd;color:#8c4305}
+#trace-list>div[data-focus=true]{box-shadow:inset 3px 0 #1754bb;background:#edf5ff}
+#pattern-info{margin:7px 0;padding:8px 10px;border-radius:6px;background:#f0f6ff;color:#234977;font-size:12px;overflow-wrap:anywhere}
+#trace-list button{overflow-wrap:anywhere}
+#trace-actions .tools{flex-wrap:wrap}
+@container(max-width:435px){
+ #trace-list.patterns>div{grid-template-columns:18px minmax(54px,1fr) minmax(26px,.65fr) minmax(25px,.55fr) minmax(31px,.65fr) minmax(40px,.82fr);font-size:11px;gap:2px;padding:3px 0}
+ #trace-list.patterns>div>span:nth-child(5){font-size:0}
+ #trace-list.patterns>div>span:nth-child(5)::after{content:attr(data-code);font-size:11px}
+ #trace-list.patterns button{font-size:11px}
+}
 @container(max-width:400px){
  #trace-views{margin:6px 9px 0}
  #trace-views button{font-size:12px}
@@ -140,6 +160,13 @@ export function drawTrace(svg,s,signals,comparison,chosen) {
     if (h!==l) point(Math.max(h,l));
   }
   html += `<path d="M${margin} ${ordinate(picked.baseline)}h${w}" stroke="#adbdcb"/><path id="trace-line" d="${path}" stroke="#ac430c" fill="none" stroke-width="1.3" stroke-linejoin="round"/>`;
+  if (s.focus && s.focus.members.length<64) {
+    for (const p of s.focus.members) {
+      if (p.ppm<lo || p.ppm>hi) continue;
+      const px = pos(p.ppm);
+      html += '<path class="member-tick" d="M'+px+' '+(top-4)+'v8" stroke="#117c70" stroke-width="2"/>';
+    }
+  }
   const linked = new Set();
   if (comparison) {
     for (const row of comparison.rows) {

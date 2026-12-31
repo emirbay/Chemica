@@ -2,6 +2,7 @@ import { solvents, validateSolvent } from './proton-solvents.js';
 import { comparisonInput, comparisonReport, comparisonStyle, mountComparison } from './nmr-comparison-panel.js';
 import { traceMarkup, traceStyle } from './nmr-trace-view.js';
 import { mountTrace } from './nmr-trace-panel.js';
+import { guideMarkup, mountGuide } from './nmr-guide.js';
 import { style } from './nmr-panel-style.js';
 
 const types = {
@@ -56,34 +57,8 @@ ${traceMarkup}
     <div id="rows"></div>
     <p id="support" class="sub">Confidence uses match depth, reference count and spread. Individual errors can be larger than the reference SD.</p>
   </section>
-  <div class="foot">
-    <details><summary>How to read these estimates</summary>
-      <div id="proton-help" hidden>
-        <p>Count gives the number of ¹H nuclei in the drawing for this row. It includes equivalent atoms. Equivalent OH, NH and SH sites share a row. The sticks mark predicted shifts. They do not simulate measured areas, line shapes or splitting.</p>
-        <p>Protons on the same carbon can be distinct. Rows with the same predicted shift share a stick. OH, NH and SH positions can exchange in solution and have no assigned shift here.</p>
-        <p>A pair shows two shift estimates with no assignment to a specific hydrogen. Tied rows share a shift when fewer than three structures support a separation.</p>
-        <p>Selecting a solvent uses its median when at least three structures match the same environment. Pooled estimates combine all available data, including unknown solvents. For a pair, the midpoint and separation are checked independently.</p>
-        <p>Levels 5 and 4 use HOSE codes and local bond patterns. Level 3 uses the parent carbon and neighboring atoms. Refs counts distinct training structures. SD is the spread of their shifts in ppm.</p>
-        <p>Aromatic C–H rows can include a correction from a regression fitted to ring and substituent patterns across solvents. Refs and SD describe the reference shift before correction. CSV includes both values.</p>
-        <p>High needs a level 5 match with at least three structures, SD up to 0.25 ppm and specified stereochemistry. Unordered pairs reach at most Medium. Level 3, a single structure, unresolved shifts or SD above 0.45 ppm give Low. Other matches are Medium.</p>
-      </div>
-      <div id="carbon-help">
-      <p>Each row groups equivalent carbons. Different groups can share a predicted shift. All sticks have equal height. Peak intensities and splitting are outside this model.</p>
-      <p>HOSE codes describe each carbon’s bonded surroundings. Chemica starts with the median shift from the most specific matching environment. Refs counts observations. SD is their spread in ppm, available for two or more observations. It does not measure prediction accuracy.</p>
-      <p><b>Level</b> ranges from 2 to 5. Level 1 is the carbon itself. Level 2 includes its immediate neighbors, and level 5 extends four bonds. “Whole molecule” means the matched fragment contains every heavy atom in this drawing. It does not identify which compounds supplied the observations.</p>
-      <p>At levels 2 and 3 Chemica can refine partial matches by checking hydrogen counts, bonding, charge and ring size at the edge of the fragment. This requires at least three distinct reference structures.</p>
-      <p><b>Ridge correction</b> shows how much a regression model changed the reference median using the surrounding bonds and rings. It applies to some partial matches at levels 2–4 on uncharged structures. Level, Refs, SD and confidence describe the HOSE match.</p>
-      <p><b>Low</b> includes all matches with SD above 5 ppm and partial level 2 matches. Partial level 3 matches are Low unless at least 10 observations have SD up to 2 ppm.</p>
-      <p><b>High</b> requires SD up to 2 ppm and at least 3 observations at level 5 or 10 at level 4. For whole molecules it requires support from at least three structures, estimated from equivalent carbons if needed. Charged drawings and ambiguous relative stereochemistry are capped at Medium.</p>
-      <p>Other matches are <b>Medium</b>. Small reference sets can have unknown spread. These ratings describe average performance across groups of matches.</p>
-      </div>
-      <p><b>Limited reference data</b> means only one observation supports the shift. There is no measured spread. Confidence rules differ between ¹H and ¹³C.</p>
-      <p>Predictions use the structure as drawn, independently of the pH slider.</p>
-      <p><a id="data" download>Download the reference index</a> · JSON, gzip</p>
-    </details>
-    <p>Contains data from <a href="https://nmrshiftdb.nmr.uni-koeln.de/portal" target="_blank" rel="noopener noreferrer">nmrshiftdb2</a> under the <a id="license" target="_blank" rel="noopener noreferrer">nmrshiftdb2 Database License</a>.</p>
-  </div>
-</div>`;
+</div>
+${guideMarkup}`;
 
 function tableCell(text, tag = 'span') {
   const el = document.createElement(tag);
@@ -235,6 +210,7 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
     root.querySelector('.head .count').hidden = !proton;
     get('level-title').title = proton ? 'Environment match level, 3 to 5' : 'HOSE match level, 2 to 5';
     get('conditions').hidden = !proton;
+    get('nmr-guide').classList.toggle('guide-proton', proton);
     get('proton-help').hidden = !proton;
     get('carbon-help').hidden = proton;
     get('data').href = new URL(proton ? 'nmr/1h.json.gz' : 'nmr/13c.json.gz', base);
@@ -256,6 +232,7 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
     signals: () => signals, comparison: () => comparison, chosen, select, redraw, download, example:spectrumExample,
     compare: peaks => experimental.loadExperimental(peaks,{},'trace'), clear: key => experimental.forget(key),
   });
+  mountGuide(get, traces.view);
   const experimental = mountComparison(get, select, chosen, (c, reset) => {
     comparison = c;
     traces.status();
@@ -509,6 +486,7 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
       editor.off('molchange', moleculeChanged);
       experimental.pause(true);
       editor.off('selectionchange', selection);
+      get('nmr-guide').close();
       traces.destroy();
       observer.disconnect();
       box.remove();

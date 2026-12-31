@@ -1,5 +1,11 @@
 # Chemica release notes
 
+## 0.11.3 · ¹H line detection and apparent multiplets
+
+- In the NMR tab, inspect additional local peaks, apparent singlets through septets and doublets of doublets, and estimated J values in Hz. Click a centre to zoom to its lines. See the [1-bromobutane example](NMR.md#identify-proton-multiplets).
+- The original detector remains available as **Fixed**. **Adaptive** keeps added candidates unchecked until review. **Lines CSV** includes them all. **Peaks CSV** retains selected groups. Embedders can read the rows with `panel.getSpectrumPeaks()`.
+- On [54 measured traces](test/nmr-0.11.3.md), individual line recovery increased from 897 to 1,526 of 2,273. Unpaired detections increased from 206 to 342. Apparent patterns agreed with 186 of 269 recorded labels. The default selected centres, shift predictions, carbon detector and integral calculations are unchanged.
+
 ## 0.11.2 · Processed ¹H and ¹³C NMR spectra
 
 - Choose **1-Bromobutane** and **Load measured spectrum** in the demo, or open a processed 1D JCAMP-DX file in **NMR → Experimental**. Zoom, filter detected lines, review possible solvent peaks and measure relative areas. Compare selected centres with the predicted sticks and correct assignments on the drawing.

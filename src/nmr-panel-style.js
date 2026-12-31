@@ -75,6 +75,33 @@ i{display:inline-block;height:9px;width:9px;border-radius:50%;background:var(--t
 summary{font-weight:550;font-size:13px}
 .foot p{margin-top:7px}
 .foot a{text-decoration:underline;text-underline-offset:2px}
+#guide-link{display:inline-flex;align-items:center;gap:7px;border:0;padding:4px 0;font-size:13px}
+#guide-link:hover{text-decoration:underline;text-underline-offset:3px;background:transparent}
+#nmr-guide{color:inherit;background:white;width:min(530px,94vw);max-width:none;max-height:88vh;max-height:88dvh;margin:auto;padding:0;border:0;border-radius:14px;box-shadow:0 16px 60px #0e243938;overflow:hidden;font-size:13px;line-height:1.48}
+#nmr-guide[open]{display:flex;flex-direction:column}
+#nmr-guide::backdrop{background:#0b233f66}
+#nmr-guide.guide-proton .for-carbon,#nmr-guide:not(.guide-proton) .for-proton{display:none}
+#nmr-guide header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px;flex-shrink:0;border-bottom:1px solid var(--line)}
+#nmr-guide header span{color:var(--blue);font-weight:600;font-size:12px}
+#nmr-guide h2{font-size:19px;margin-top:2px}
+#guide-close{font:22px/1 Arial,sans-serif;color:var(--low);padding:4px 8px;border-radius:50%}
+#guide-topics{overflow:auto;overscroll-behavior:contain;container-type:inline-size;padding:0 20px}
+#guide-topics>details+details{border-top:1px solid var(--line)}
+#guide-topics>details>summary{display:block;position:relative;padding:13px 24px 13px 0;font-size:14px;color:inherit;cursor:pointer}
+#guide-topics>details>summary::-webkit-details-marker{display:none}
+#guide-topics>details>summary::after{content:'';position:absolute;top:17px;right:6px;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+#guide-topics>details[open]>summary,#guide-topics>details>summary:hover{color:var(--blue)}
+#guide-topics>details[open]>summary::after{transform:translateY(3px) rotate(225deg)}
+#guide-topics dl{margin:0 0 14px;display:grid;grid-template-columns:118px 1fr;gap:9px 12px}
+#guide-topics dt{font-weight:600}
+#guide-topics dd{margin:0;color:#405969}
+.guide-example{background:#eff5ff;color:#234977;padding:10px 12px;border-radius:8px;margin-bottom:14px}
+#model-notes{font-size:12px;color:var(--low);margin:0 0 15px}
+#model-notes p{margin-top:8px}
+@container(max-width:375px){
+  #guide-topics dl{display:block}
+  #guide-topics dt{margin-top:10px}
+}
 .proton .grid{grid-template-columns:1fr .88fr minmax(0,1fr) .81fr .75fr 78px .72fr .78fr;gap:5px}
 .proton .count{text-align:center;font-weight:600}
 .proton #legend{flex-wrap:wrap}

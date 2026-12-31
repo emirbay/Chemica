@@ -1,3 +1,5 @@
+import { additionalLines, apexPosition, pattern } from './proton-lines.js';
+
 // Numerical operations use descending ppm coordinates throughout.
 export function checkTrace(s) {
   if (!s || !['1H','13C'].includes(s.nucleus) || !s.x || !s.y ||
@@ -53,8 +55,13 @@ function median(v) {
   return v[Math.floor(v.length/2)];
 }
 
-export function pickNMRPeaks(trace, { noise = 6, minPercent = 1, gap = 0, polarity = 'positive' } = {}) {
+export function pickNMRPeaks(trace, { noise = 6, minPercent = 1, gap = 0, polarity = 'positive',
+  detection = trace?.nucleus==='1H' ? 'adaptive' : 'fixed' } = {}) {
   checkTrace(trace);
+  const proton = trace.nucleus==='1H';
+  if (detection!=='fixed' && !(proton && detection==='adaptive')) throw new RangeError('Adaptive line detection requires a proton spectrum.');
+  const automatic = proton && gap==='auto';
+  if (automatic) gap=.02;
   if (![noise,minPercent,gap].every(Number.isFinite) || noise < 0 || noise > 100 || minPercent < 0 ||
       minPercent > 100 || gap < 0 || gap > 10 || !['positive','negative','both'].includes(polarity)) {
     throw new RangeError('Invalid NMR peak filter settings.');
@@ -86,18 +93,27 @@ export function pickNMRPeaks(trace, { noise = 6, minPercent = 1, gap = 0, polari
       const height = sign*(y[apex]-baseline);
       if (height-v < prominence) continue;
       if (height >= threshold && apex > 0 && apex < y.length-1) {
-        const left = y[apex-1], mid = y[apex], right = y[apex+1];
-        const d = left - 2*mid + right;
-        const dx = x[apex+1]-x[apex];
-        const offset = d && Math.abs(x[apex]-x[apex-1]-dx)<Math.abs(dx)*1e-5 ? .5*(left-right)/d : 0;
-        const ppm = x[apex]+dx*Math.max(-.5,Math.min(.5,offset));
-        peaks.push({ ppm, height:mid-baseline, index:apex, lines:1, from:ppm, to:ppm });
+        const ppm = apexPosition(x,y,apex);
+        peaks.push({ ppm, height:y[apex]-baseline, index:apex, lines:1, from:ppm, to:ppm });
         if (peaks.length > 20000) throw new Error('Too many maxima. Increase the noise threshold.');
       }
       rising = false;
       valley = v;
     }
   }
+  const weak = detection==='adaptive' ? additionalLines(trace,peaks,{baseline,sigma,noise,threshold,signs}) : [];
+  // Review-only candidates never shift, merge or split a primary centre.
+  const primary = groupLines(peaks,gap);
+  const main = automatic ? wideDoublets(primary,trace.frequency) : primary;
+  const groups = [...main,...groupLines(weak,gap)].sort((a,b)=>b.ppm-a.ppm);
+  if (proton && gap) {
+    for (const group of main) Object.assign(group,pattern(group.members,trace.frequency));
+  }
+  return { peaks:groups, baseline, sigma, threshold, detection,
+    lineCount:peaks.length+weak.length, reviewLines:weak.length };
+}
+
+function groupLines(peaks,gap) {
   peaks.sort((a,b) => b.ppm-a.ppm);
   const groups = [];
   for (const peak of peaks) {
@@ -106,11 +122,33 @@ export function pickNMRPeaks(trace, { noise = 6, minPercent = 1, gap = 0, polari
       last.to = peak.ppm;
       last.ppm = (last.from + last.to)/2;
       last.lines++;
+      last.members.push(peak);
       if (Math.abs(peak.height) > Math.abs(last.height)) {
         last.height = peak.height;
         last.index = peak.index;
       }
-    } else groups.push(peak);
+    } else groups.push({ ...peak, members:[peak] });
   }
-  return { peaks:groups, baseline, sigma, threshold, lineCount:peaks.length };
+  return groups;
+}
+
+// Wider doublets are plausible when isolated and nearly symmetric. Never
+// override an explicit numeric gap, merge opposite signs or reuse a line.
+function wideDoublets(groups,frequency) {
+  if (!Number.isFinite(frequency) || frequency<=0) return groups;
+  const result = [];
+  for (let i=0; i<groups.length; i++) {
+    const a = groups[i], b = groups[i+1];
+    const gap = b ? a.ppm-b.ppm : Infinity;
+    if (a.lines===1 && b?.lines===1 && gap*frequency<=18 && gap*frequency>=.4 &&
+        a.height/b.height>=.8 && a.height/b.height<=1.25 &&
+        (!groups[i-1] || groups[i-1].to-a.ppm>1.5*gap) &&
+        (!groups[i+2] || b.ppm-groups[i+2].from>1.5*gap)) {
+      const merged = groupLines([...a.members,...b.members],gap)[0];
+      merged.wide = true;
+      result.push(merged);
+      i++;
+    } else result.push(a);
+  }
+  return result;
 }

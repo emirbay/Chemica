@@ -1,3 +1,4 @@
+import { patternNames } from './proton-lines.js';
 import { readNMR, spectrumBytes } from './nmr-jcamp.js';
 import { pickNMRPeaks, integrateNMR } from './nmr-trace.js';
 import { peakLimit } from './nmr-comparison.js';
@@ -159,21 +160,70 @@ export function mountTrace(get,{signals,comparison,compare,clear,select,chosen,r
   };
   get('region-save').onclick = () => download([['nucleus','from_ppm','to_ppm','baseline','signed_area','first_scale','ratio'],
     ...s.areas.map(a=>[nucleus,a.from,a.to,a.baseline,a.area,s.scale,relative(a.area)])],'chemica-'+nucleus.toLowerCase()+'-areas.csv');
-  get('trace-save').onclick = () => download([['nucleus','ppm','height','lines','from_ppm','to_ppm'],
-    ...selected().map(p=>[nucleus,ppm(p),p.height,p.lines,p.from,p.to])],'chemica-'+nucleus.toLowerCase()+'-peaks.csv');
+  get('trace-save').onclick = () => {
+    const proton = nucleus==='1H';
+    const fields = ['nucleus','ppm','height','lines','from_ppm','to_ppm'];
+    if (proton) fields.push('pattern','j_hz','review_only_candidate','height_basis','wide_pair');
+    download([fields,...selected().map(p=>{
+      const values = [nucleus,ppm(p),p.height,p.lines,p.from,p.to];
+      if (proton) values.push(p.multiplicity||'',p.couplingsHz?.join(' ')||'',!!p.weak,p.weak?'prominence':'median',!!p.wide);
+      return values;
+    })],'chemica-'+nucleus.toLowerCase()+'-peaks.csv');
+  };
+  get('line-save').onclick = () => {
+    const rows = [['nucleus','ppm','height','height_basis','group_ppm','selected','pattern','j_hz']];
+    s.picked.peaks.forEach((p,i)=>{
+      for (const member of p.members) rows.push([nucleus,member.ppm,member.height,
+        p.weak?'prominence':'median',ppm(p),!s.excluded.has(i),p.multiplicity||'',p.couplingsHz?.join(' ')||'']);
+    });
+    download(rows,'chemica-1h-lines.csv');
+  };
 
+  const jText = p => p.couplingsHz?.map(v=>v.toFixed(2)).join(' / ') || '—';
+  function inspect(p) {
+    s.focus=p;
+    const info = get('pattern-info');
+    info.hidden = nucleus!=='1H';
+    const name = patternNames[p.multiplicity] || (p.lines===1?'Individual line':'Unassigned group');
+    const values = p.members.slice(0,12).map(v=>v.ppm.toFixed(4)).join(', ');
+    info.textContent = [p.weak && 'Review candidate',name,p.wide && 'Wide pair',
+      p.couplingsHz?.length && 'J ≈ '+jText(p)+' Hz',
+      values+(p.lines>12?' …':'')+' ppm'].filter(Boolean).join(' · ');
+    zoom(p.ppm,Math.max(nucleus==='1H' ? .12 : 5,2*(p.from-p.to)));
+  }
   function listPeaks() {
-    const {peaks,lineCount,threshold,sigma} = s.picked;
+    const {peaks,lineCount,reviewLines,threshold,sigma,detection} = s.picked;
     const list=get('trace-list');
+    const proton=nucleus==='1H', grouped=proton && !!s.filters.gap;
+    const review=peaks.filter(p=>p.weak).length;
     get('trace-count').textContent='Detected peaks · '+lineCount+' lines → '+peaks.length+' centres';
-    get('trace-stats').textContent='Noise σ '+fmt(sigma)+' · Height threshold '+fmt(threshold)+
-      (peaks.length>peakLimit?' · Only the first 512 centres are shown. Increase the filter to see the rest.':'');
-    list.replaceChildren(row('','δ (ppm)','Height','Lines'));
-    peaks.slice(0,peakLimit).forEach((p,i) => {
+    get('trace-stats').textContent='Noise σ '+fmt(sigma)+' · Main threshold '+fmt(threshold)+
+      (reviewLines?' · '+reviewLines+' extra '+(reviewLines===1?'line':'lines')+' in '+review+' amber '+
+        (review===1?'row':'rows')+', unchecked by default.':'')+
+      (peaks.length>peakLimit?' · Showing the first 512 centres, main peaks first. Raise the filter or choose fixed detection.':'');
+    get('trace-help').textContent=proton
+      ? 'Select a centre to inspect its lines. Join 0 keeps lines separate. '+
+        (detection==='adaptive'?'Adaptive adds local peaks for review. Fixed uses the original threshold.':'Fixed uses the original threshold.')
+      : 'Nearby lines form a single centre. Set Join to 0 for individual lines. Uncheck unwanted peaks before comparing.';
+    get('pattern-help').hidden=!grouped;
+    get('pattern-help').textContent='Apparent splitting only. Overlap or missing lines can change the pattern. m means unresolved. '+
+      (s.trace.frequency?'J estimates use line spacing and the observe frequency.':'J needs the observe frequency in MHz.');
+    get('pattern-info').hidden=true;
+    get('line-save').hidden=!proton;
+    get('line-save').disabled=!lineCount;
+    list.classList.toggle('patterns',grouped);
+    const header=row('','δ (ppm)','Height','Lines',...(grouped?['Pattern','J (Hz)']:[]));
+    if (grouped) header.children[4].dataset.code='Type';
+    list.replaceChildren(header);
+    // Keep the list in ppm order on normal spectra. Never let a long list
+    // of review candidates push the selected peaks off the screen.
+    const entries = [...peaks.entries()];
+    if (entries.length>peakLimit) entries.sort((a,b)=>Number(!!a[1].weak)-Number(!!b[1].weak));
+    entries.slice(0,peakLimit).forEach(([i,p]) => {
       const box=document.createElement('input');
       box.type='checkbox';
       box.checked=!s.excluded.has(i);
-      box.setAttribute('aria-label','Include '+ppm(p)+' ppm');
+      box.setAttribute('aria-label','Include '+ppm(p)+' ppm'+(p.weak?' review candidate':''));
       box.onchange = () => {
         unlink();
         if (box.checked) s.excluded.delete(i);
@@ -183,12 +233,25 @@ export function mountTrace(get,{signals,comparison,compare,clear,select,chosen,r
       };
       const button=document.createElement('button');
       button.textContent=p.ppm.toFixed(4);
-      button.title='Zoom to '+ppm(p)+' ppm';
-      button.onclick=()=>zoom(p.ppm,Math.max(nucleus==='1H' ? .25 : 5,2*(p.from-p.to)));
-      list.append(row(box,button,fmt(p.height),p.lines));
+      button.title='Zoom to '+ppm(p)+' ppm'+(p.weak?' · Review local peak':'');
+      const line=row(box,button,fmt(p.height),p.lines,...(grouped?[p.weak?'Review':p.multiplicity==='m'?'m':patternNames[p.multiplicity],jText(p)]:[]));
+      line.dataset.review=!!p.weak;
+      line.dataset.focus=s.focus===p;
+      if (grouped) {
+        line.children[4].dataset.code=p.multiplicity||'?';
+        line.children[4].title=patternNames[p.multiplicity]||'Inspect before including';
+      }
+      line.children[2].title=p.weak?'Signed local prominence':'Height from median baseline';
+      button.onclick=()=>{
+        for (const el of list.children) el.dataset.focus=el===line;
+        inspect(p);
+      };
+      list.append(line);
     });
     status();
   }
+  const initialExclusions = picked => new Set(picked.peaks.flatMap((p,i)=>p.weak?[i]:[]));
+
   get('trace-all').onclick = () => {
     unlink();
     if (selected().length) s.excluded=new Set(s.picked.peaks.keys());
@@ -196,13 +259,15 @@ export function mountTrace(get,{signals,comparison,compare,clear,select,chosen,r
     listPeaks();
     plot();
   };
+  get('trace-wide').onchange = () => { get('trace-gap').disabled=get('trace-wide').checked; };
   get('trace-pick').onclick = () => {
     try {
       const filters={minPercent:get('trace-min').valueAsNumber,noise:get('trace-noise').valueAsNumber,
-        gap:get('trace-gap').valueAsNumber,polarity:get('trace-polarity').value};
+        gap:get('trace-wide').checked?'auto':get('trace-gap').valueAsNumber,
+        detection:get('trace-detection').value,polarity:get('trace-polarity').value};
       const picked=pickNMRPeaks(s.trace,filters);
       unlink();
-      Object.assign(s,{filters,picked,excluded:new Set()});
+      Object.assign(s,{filters,picked,excluded:initialExclusions(picked),focus:null});
       listPeaks();
       error('');
       plot();
@@ -226,13 +291,18 @@ export function mountTrace(get,{signals,comparison,compare,clear,select,chosen,r
       get('regions').replaceChildren();
       return;
     }
+    s.focus=null;
     const {trace:t,filters:f}=s;
     info.textContent=[t.x.length.toLocaleString('en-US')+' points',t.frequency && t.frequency.toFixed(2)+' MHz',
       t.x[0].toFixed(2)+' to '+t.x.at(-1).toFixed(2)+' ppm',t.assumedNucleus && 'Nucleus assumed from tab',
       t.roundedAxis && 'Rounded axis checkpoints. Verify referencing.'].filter(Boolean).join(' · ');
     get('trace-min').value=f.minPercent;
     get('trace-noise').value=f.noise;
-    get('trace-gap').value=f.gap;
+    get('trace-method').hidden=nucleus!=='1H';
+    get('trace-detection').value=f.detection;
+    get('trace-wide-label').hidden=nucleus!=='1H'||!t.frequency;
+    get('trace-wide').checked=get('trace-gap').disabled=f.gap==='auto';
+    get('trace-gap').value=f.gap==='auto' ? .02 : f.gap;
     get('trace-polarity').value=f.polarity;
     get('region-note').textContent='Signed area above a straight line between endpoints. Ratios use the first region. '+
       (nucleus==='1H'?'Check overlap and baseline before estimating proton counts.':'Routine ¹³C areas do not measure carbon counts.');
@@ -243,11 +313,11 @@ export function mountTrace(get,{signals,comparison,compare,clear,select,chosen,r
   function loadSpectrum(text) {
     if (dead) throw Error('The NMR panel has been closed.');
     const trace=readNMR(text,{nucleus});
-    const filters={noise:6,minPercent:1,gap:nucleus==='1H' ? .02 : 0,polarity:'positive'};
+    const filters={noise:6,minPercent:1,detection:nucleus==='1H'?'adaptive':'fixed',gap:nucleus==='1H' ? .02 : 0,polarity:'positive'};
     const picked=pickNMRPeaks(trace,filters);
     revision++;
     unlink();
-    s={trace,filters,picked,lo:trace.x.at(-1),hi:trace.x[0],areas:[],scale:1,integrate:false,linked:false,excluded:new Set()};
+    s={trace,filters,picked,lo:trace.x.at(-1),hi:trace.x[0],areas:[],scale:1,integrate:false,linked:false,excluded:initialExclusions(picked)};
     states.set(nucleus,s);
     render();
     show('experimental');
@@ -356,6 +426,7 @@ export function mountTrace(get,{signals,comparison,compare,clear,select,chosen,r
   return {ready,plot,status,view,switchTo,reset,comparisonChanged,
     has:()=>states.size>0,
     api:{loadSpectrum,clearSpectrum,getSpectrum:()=>s?structuredClone(s.trace):null,
+      getSpectrumPeaks:()=>s?s.picked.peaks.map((p,i)=>({...structuredClone(p),selected:!s.excluded.has(i)})):[],
       getIntegrals:()=>s?structuredClone(s.areas):[],getSpectrumView:view,setSpectrumView:setView},
     destroy(){ dead=true; revision++; request++; states.clear(); s=null; observer.disconnect(); }
   };

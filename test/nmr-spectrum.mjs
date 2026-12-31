@@ -99,8 +99,74 @@ for (const [nucleus,count,centres] of [
   assert.equal(t.x.length,count);
   assert.equal(t.units,'HZ');
   assert.equal(t.assumedNucleus,false);
-  const peaks = pickNMRPeaks(t,{gap:nucleus==='1H' ? .02 : 0}).peaks;
+  const gap = nucleus==='1H' ? .02 : 0;
+  const peaks = pickNMRPeaks(t,{gap,detection:'fixed'}).peaks;
+  const detected = pickNMRPeaks(t,{gap});
+  assert.deepEqual(detected.peaks.filter(p=>!p.weak),peaks);
+  assert.equal(detected.peaks.reduce((n,p)=>n+p.members.length,0),detected.lineCount);
+  if (nucleus==='1H') {
+    assert.equal(detected.lineCount,20);
+    assert.equal(detected.reviewLines,1);
+    assert.equal(detected.peaks.find(p=>p.weak).multiplicity,undefined);
+    assert.deepEqual(peaks.map(p=>p.multiplicity),['s','t','quint','s','sext','t']);
+    assert.deepEqual(peaks.flatMap(p=>p.couplingsHz.map(v=>+v.toFixed(2))),[6.84,7.14,7.42,7.41]);
+    const raw=pickNMRPeaks(t).peaks;
+    assert.equal(raw.length,20);
+    assert.equal(new Set(raw.map(p=>p.index)).size,20);
+    assert.equal(raw.filter(p=>p.multiplicity).length,0);
+    const reversed={...t,y:t.y.map(v=>-v)};
+    assert.deepEqual(pickNMRPeaks(reversed,{gap,polarity:'negative'}).peaks.map(p=>p.ppm),detected.peaks.map(p=>p.ppm));
+    const noHz=pickNMRPeaks({...t,frequency:null},{gap});
+    assert(noHz.peaks.every(p=>p.couplingsHz.length===0));
+    assert.equal(noHz.reviewLines,0);
+    assert.equal(noHz.peaks[1].multiplicity,'t');
+  } else {
+    assert.deepEqual(detected.peaks,peaks);
+    assert.throws(()=>pickNMRPeaks(t,{detection:'adaptive'}));
+    assert.throws(()=>pickNMRPeaks(t,{gap:'auto'}));
+  }
   assert.deepEqual(peaks.map(p=>+p.ppm.toFixed(5)),centres);
   assert(!text.includes('##$') && !text.includes('##PEAK'));
 }
-console.log('Measured 1-bromobutane · both spectra and all 14 default centres passed');
+console.log('Measured 1-bromobutane · both spectra and all 14 primary centres passed');
+
+// Known isolated extrema on an exactly sampled 400 MHz grid, 0.1 Hz per step.
+function resolved(gaps,heights,options={gap:.02}) {
+  const y = Array(1000).fill(0), x = y.map((_,i)=>5-i/4000);
+  let k = 100;
+  for (const [i,h] of heights.entries()) {
+    if (i) k+=Math.round(10*gaps[i-1]);
+    y[k]=h;
+    y[k-1]=y[k+1]=h/3;
+  }
+  return pickNMRPeaks({nucleus:'1H',x,y,frequency:400},options).peaks;
+}
+for (const [key,weights] of Object.entries({
+  s:[1],d:[1,1],t:[1,2,1],q:[1,3,3,1],quint:[1,4,6,4,1],
+  sext:[1,5,10,10,5,1],sept:[1,6,15,20,15,6,1],
+})) {
+  const peaks = resolved(Array(weights.length-1).fill(7),weights);
+  assert.equal(peaks.length,1);
+  const [p]=peaks;
+  assert.equal(p.multiplicity,key);
+  assert.equal(p.members.length,weights.length);
+  assert.deepEqual(p.couplingsHz.map(v=>+v.toFixed(3)),key==='s'?[]:[7]);
+}
+const [dd]=resolved([2,5,2],[1,1,1,1]);
+assert.equal(dd.multiplicity,'dd');
+assert.deepEqual(dd.couplingsHz.map(v=>+v.toFixed(3)),[7,2]);
+for (const [gaps,heights] of [[[4,4],[1,1,1]],[[3,6],[1,2,1]],[[6],[1,5]],[[2,5,4],[1,1,1,1]],[[2,2,2],[1,1,1,1]]]) {
+  const [p] = resolved(gaps,heights);
+  assert.equal(p.multiplicity,'m');
+  assert.deepEqual(p.couplingsHz,[]);
+}
+assert.equal(resolved([16],[1,1]).length,2);
+const [wide] = resolved([16],[1,1],{gap:'auto'});
+assert.equal(wide.multiplicity,'d');
+assert.equal(wide.wide,true);
+assert.equal(resolved([16],[1,2],{gap:'auto'}).length,2);
+assert.equal(resolved([16,16],[1,1,1],{gap:'auto'}).length,3);
+assert.equal(resolved([16],[1,-1],{gap:'auto',polarity:'both'}).length,2);
+assert.equal(resolved([22],[1,1],{gap:'auto'}).length,2);
+assert.throws(()=>pickNMRPeaks(signed,{detection:'unknown'}));
+console.log('Isolated singlets through septets, dd, unresolved shapes, Hz and wider pairs passed');

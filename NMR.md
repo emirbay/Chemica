@@ -2,6 +2,8 @@
 
 Run `npm start` and open [the NMR tab](http://127.0.0.1:8080/demo/index.html#nmr). Select **¹H Proton** or **¹³C Carbon** above the results. The demo remembers the selection while you switch tabs. Both nuclei use the same drawing. Try **Acetone** for equivalent methyl groups, **Benzene** for six equivalent carbons and **Aspirin** for closely spaced aromatic peaks.
 
+Choose **How to read NMR results** at the bottom of the panel for a short guide to the fields in your current view. For a worked example of a multiplet, open the guide in **¹H Proton → Experimental**. Press **Esc** or select **×** to return to your spectrum.
+
 ## Open a measured spectrum
 
 Choose **1-Bromobutane** in the demo. This opens **NMR → Experimental**. Select **¹H Proton** or **¹³C Carbon**, then **Load measured spectrum**. Each file is a real [nmrshiftdb2 measurement in CDCl₃](demo/spectra/NOTICE.txt). The example is fetched only when requested. For your own data choose **Open JCAMP-DX** or drop a file on the import area. You can inspect a trace without a drawing. Import the structure first if you plan to compare it, because editing the structure clears measurements for both nuclei.
@@ -12,15 +14,33 @@ Choose **1-Bromobutane** in the demo. This opens **NMR → Experimental**. Selec
 
 ### Review the detected peaks
 
-The default detector looks for positive maxima above both 1% of the largest excursion and six times the estimated noise. The baseline is the sample median and the noise estimate is 1.4826 times the median absolute deviation from it. The detector requires a fall and rise of half the threshold to separate nearby maxima. It refines the apex position on a local parabola where the spacing permits. Try **Negative** or **Both** for inverted signals. Press **Detect** after changing the controls.
+The main detector looks for positive maxima above both 1% of the largest excursion and six times the noise estimate. It estimates the baseline with a median and the noise with 1.4826 times the median absolute deviation. A fall and rise of half the threshold separates nearby maxima. Where the spacing permits, three neighboring samples refine each apex position. Try **Negative** or **Both** for inverted signals. Press **Detect** after changing a control.
 
-For ¹H, **Join ≤ ppm** groups consecutive same-sign lines separated by at most 0.02 ppm. A group’s centre is the midpoint between its outermost lines and its height is the strongest signed excursion. For ¹³C, the default gap is zero. Set the gap to zero for individual lines. A split signal may yield several centres, and nearby signals can merge. This heuristic makes no assignment of multiplicity or coupling.
+For ¹H, **Adaptive** adds a second pass over local maxima. It looks for small shoulders on a stronger signal and checks for weaker lines in sparse spectra with a drifting baseline or broad peaks. It requires suitable uniform sampling, a known observation frequency and a usable noise estimate. **Fixed** reproduces 0.11.2. This detection setting is independent of the Adaptive pairing method in **Comparison**.
 
-1. For the **¹H** example, leave the defaults. The detector finds 19 lines and six centres. Uncheck 7.2601 and 1.5469 ppm to compare the four main groups. The remaining positions are near 3.419, 1.841, 1.464 and 0.932 ppm.
-2. For **¹³C**, set **Min height %** to 2, choose **Detect** and uncheck the three lines around 77 ppm. Compare the four remaining peaks. Review the two close carbon shifts around 34 ppm.
-3. **Peaks CSV** saves selected centres, heights, line counts and bounds. Up to 512 centres can be compared. Raise the threshold if the list is too long. Changing a selection or running detection again clears the linked assignments. Manual assignments survive switching views. A separate pasted peak list uses the original two-sided stick comparison. **Clear comparison** keeps the measured trace. **Remove** discards the trace, its areas and its linked comparison.
+- **Amber rows** are additional candidates, initially unchecked. Their displayed height is signed local prominence, the smaller drop on either side of the line. Main rows show signed height relative to the median baseline. Select a ppm value to zoom in before including a candidate. Keep the main selection if the additional line looks like noise, a shoulder of an existing group or an impurity.
+- **Join ≤ ppm** combines consecutive same-sign lines within 0.02 ppm in the proton panel. A centre is halfway between the outermost lines. The height comes from the strongest line. Review candidates are grouped separately. Use zero to see individual lines, the default for carbon.
+- **Peaks CSV** saves the selected centres. For protons it includes the apparent pattern, J values, height basis and review status. **Lines CSV** saves every proton line, including unchecked candidates, with its parent centre and selection state. Reimport the selected centres to compare assignments. Importing every line separately can count one split signal several times.
+- Compare up to 512 centres. Changing a selection or running detection again clears linked assignments. Switching views preserves manual corrections. **Clear comparison** keeps the trace. **Remove** discards the active trace, its integrals and linked comparison.
 
-On [archived measurements](test/nmr-0.11.2.md), default detection found 422 of 499 assigned ¹H positions and 1,081 of 1,117 assigned ¹³C positions. Only 39% of individually listed proton lines were recovered without grouping. Look at the actual trace before deciding whether to lower the threshold, exclude an extra peak or combine lines.
+### Identify proton multiplets
+
+Choose **1-Bromobutane → ¹H Proton → Load measured spectrum → Detected peaks**. The detector reports 20 lines. Six main groups use 19 lines. One additional local maximum at 1.8495 ppm sits beside the quintet and is left unchecked. Uncheck 7.2601 and 1.5469 ppm to compare the four main sample signals.
+
+| Centre | Apparent pattern | Estimated J |
+| ---: | --- | ---: |
+| 3.4190 ppm | Triplet | 6.84 Hz |
+| 1.8406 ppm | Quintet | 7.14 Hz |
+| 1.4641 ppm | Sextet | 7.42 Hz |
+| 0.9317 ppm | Triplet | 7.41 Hz |
+
+Click **1.4641** to zoom to the sextet. Green ticks mark the measured lines. Chemica compares spacings and relative heights to simple first-order patterns. A singlet (s) is an isolated detected line. Doublets (d), triplets (t), quartets (q), quintets (quint), sextets (sext) and septets (sept) require approximately even spacing and compatible heights. A doublet of doublets (dd) needs two matching outer intervals and a distinct inner interval. Irregular or overlapping groups appear as **m**. An amber candidate has no pattern assignment.
+
+The J estimate is the apparent line spacing in ppm times the observation frequency in MHz. A dd has two estimated couplings. Missing frequency leaves J blank. See the [OpenStax explanation of proton splitting](https://chem.libretexts.org/Bookshelves/Organic_Chemistry/Organic_Chemistry_%28OpenStax%29/13%253A_Structure_Determination_-_Nuclear_Magnetic_Resonance_Spectroscopy/13.06%253A_Spin-Spin_Splitting_in_H_NMR__Spectra). Unresolved lines, unequal couplings, exchange and overlapping signals can mimic another pattern. Check assignments against the trace and molecular environment.
+
+**Try wider doublets up to 18 Hz** uses the normal 0.02 ppm grouping first. It then tests isolated pairs of similar-height singlets. Two unrelated peaks can also satisfy this rule, so the option starts off. Disable it to enter a different gap or see the individual lines. For ¹³C, try **Min height %** of 2 and uncheck the three peaks around 77 ppm in the demo.
+
+On the [same archive](test/nmr-0.11.3.md), ¹H line recovery rose from 39.46% to 67.14% including the additional review candidates. The detector matched 186 of 269 recorded multiplet labels when the centre and pattern both had to agree. The default selected groups still recovered 422 of 499 assigned proton positions and 1,081 of 1,117 carbon positions. These measures answer different questions.
 
 ### Measure relative areas
 
@@ -38,14 +58,18 @@ The decoder returns descending ppm. A Hz axis requires the observe frequency in 
 const text = await file.text()
 const trace = Chemica.readNMR(text, { nucleus: '1H' })
 const detection = Chemica.pickNMRPeaks(trace, {
-  noise: 6, minPercent: 1, gap: 0.02, polarity: 'positive'
+  noise: 6, minPercent: 1, gap: 0.02, polarity: 'positive', detection: 'adaptive'
 })
+const main = detection.peaks.filter(p => !p.weak)
+console.table(main.map(p => [p.ppm, p.multiplicity, p.couplingsHz]))
 const region = Chemica.integrateNMR(trace, 3.48, 3.36)
 
 const panel = Chemica.mountNMR(container, editor, { nucleus: '1H' })
 panel.loadSpectrum(text)
 console.log(panel.getSpectrumView(), panel.getSpectrum(), panel.getIntegrals())
 ```
+
+Use `detection: 'fixed'` for the original line detector. The default is adaptive for ¹H and fixed for ¹³C. `lineCount` includes all individual maxima and `reviewLines` counts those contributed by the second pass. Each group has `members` containing the individual positions and heights. A truthy `weak` flag identifies a review candidate. For grouped primary proton signals, `multiplicity` is the pattern code and `couplingsHz` is an array, empty when no spacing can be reported. Pass `gap: 'auto'` to try wider doublets. `panel.getSpectrumPeaks()` returns copies of the current rows with a `selected` flag.
 
 The three pure functions are also named exports of `chemica.mjs`. `trace.x` and `trace.y` are Float64 arrays. `detection.peaks` contains `ppm`, `height`, `index`, `lines`, `from` and `to`. The API defaults to ungrouped maxima for both nuclei. Pass `gap: 0.02` to reproduce the proton panel. `integrateNMR` returns `from`, `to`, `area` and `baseline`. The default baseline is `'linear'`, or pass `{ baseline: 'zero' }` to integrate without baseline subtraction.
 
@@ -290,7 +314,7 @@ The checked-in data support offline builds once dependencies are installed. The 
 
 Run `npm ci` and `npm run build` first. The browser tests use Python Playwright and Chromium.
 
-- `npm run test:nmr-spectrum` checks the decoder, detection, integration and browser workflow on both nuclei. See the [measured spectra report](test/nmr-0.11.2.md) for the optional full archive test.
+- `npm run test:nmr-spectrum` checks the decoder, detection, integration and browser workflow on both nuclei. See the [proton lines and multiplets report](test/nmr-0.11.3.md) for the optional full archive test.
 - `npm run test:nmr-comparison` checks automatic and manual matching, importing, downloads, linked selection and mobile layouts.
 - `npm run test:nmr-comparison-validation` checks the frozen experimental panels. See the [adaptive comparison report](test/nmr-0.11.1.md) for CSV output, scoring rules and reproduction.
 - `npm run test:proton` checks grouping, explicit H, isotopes, ten BMRB comparisons, API compatibility, downloads, linked selection, mobile layout and recovery after a failed load.

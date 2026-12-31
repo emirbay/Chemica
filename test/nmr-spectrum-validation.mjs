@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { strict as assert } from 'node:assert';
+import { recordProtons, reportProtons } from './proton-line-report.mjs';
 import { readNMR } from '../src/nmr-jcamp.js';
 import { pickNMRPeaks, integrateNMR } from '../src/nmr-trace.js';
 
@@ -70,7 +71,7 @@ for (const file of files) {
   unique.add(key);
   if (h) checkAreas(data,s,key,id);
   const raw = pickNMRPeaks(s).peaks;
-  const groups = h ? pickNMRPeaks(s,{gap:.02}).peaks : raw;
+  const groups = h ? pickNMRPeaks(s,{gap:.02}).peaks.filter(p=>!p.weak) : raw;
   if (row && row.nucleus !== nucleus) console.log('Nucleus mismatch excluded from XML',id);
   const lines = vendor(data,nucleus);
   const shifts = row?.nucleus === nucleus ? row.peaks : [];
@@ -87,6 +88,10 @@ for (const file of files) {
     seen.add(key);
     counts.forEach((v,i) => totals[i]+=v);
   }
+  if (h) recordProtons({id,data,s,raw,primary:groups,measure,
+    fixed:pickNMRPeaks(s,{detection:'fixed'}).peaks,
+    wide:pickNMRPeaks(s,{gap:'auto'}).peaks.filter(p=>!p.weak),
+    lines:result[6]==='used'?lines:[],shifts:result[10]==='used'?shifts:[]});
   results.push(result);
 }
 console.log(files.length,'files ·',results.length,'read ·',unique.size,'unique ·',results.filter(r=>r[3]).length,'axis warnings');
@@ -103,13 +108,15 @@ console.log('1H region shares',areaKeys.size,'spectra',areas.length,'regions','m
   errs.reduce((a,b)=>a+b,0)/errs.length,'median',(errs[(errs.length-1)>>1]+errs[errs.length>>1])/2,'max',errs.at(-1),'percentage points');
 writeFileSync(join(dest,'..','regions.csv'),['spectrum,edge1_ppm,edge2_ppm,recorded_integral,signed_area,recorded_percent,calculated_percent,absolute_difference_pp',
   ...areas.map(r=>r.join(','))].join('\n')+'\n');
+const proton = reportProtons(join(dest,'..'));
+assert.deepEqual(proton,{tables:54,labels:269,correct:186,baseline:897,baselineLines:1103});
 assert.equal(files.length,584);
 assert.equal(results.length,580);
 assert.equal(unique.size,232);
 assert.deepEqual(failures.map(r=>r[0]),['20229185','60003477','60017493','60018570']);
 for (const [key,count,ref,picks,paired] of [
   ['1H xml',64,499,657,422],['13C xml',151,1117,2428,1081],
-  ['1H table',54,2273,1103,897],['13C table',123,1410,1953,988]
+  ['1H table',54,2273,1868,1526],['13C table',123,1410,1953,988]
 ]) {
   const {seen,totals} = sets.get(key);
   assert.equal(seen.size,count,key);

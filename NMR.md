@@ -2,6 +2,126 @@
 
 Run `npm start` and open [the NMR tab](http://127.0.0.1:8080/demo/index.html#nmr). Select **¹H Proton** or **¹³C Carbon** above the results. The demo remembers the selection while you switch tabs. Both nuclei use the same drawing. Try **Acetone** for equivalent methyl groups, **Benzene** for six equivalent carbons and **Aspirin** for closely spaced aromatic peaks.
 
+## Open a measured spectrum
+
+Choose **1-Bromobutane** in the demo. This opens **NMR → Experimental**. Select **¹H Proton** or **¹³C Carbon**, then **Load measured spectrum**. Each file is a real [nmrshiftdb2 measurement in CDCl₃](demo/spectra/NOTICE.txt). The example is fetched only when requested. For your own data choose **Open JCAMP-DX** or drop a file on the import area. You can inspect a trace without a drawing. Import the structure first if you plan to compare it, because editing the structure clears measurements for both nuclei.
+
+- **Predicted** shows the original prediction and atom assignments.
+- **Experimental** shows the measured intensities in orange, with decreasing ppm from left to right. Drag across a range to zoom, select a centre under **Detected peaks** to enlarge it, or choose **Full range** to reset.
+- **Comparison** overlays predicted positions as blue sticks above the measured trace. Choose **Compare selected** after reviewing the detections. Select a stick, assigned peak or atom number to highlight the corresponding atoms. **Review pairs** jumps to the same assignment controls used for peak lists. The shifts determine the pairing. Heights and area ratios do not.
+
+### Review the detected peaks
+
+The default detector looks for positive maxima above both 1% of the largest excursion and six times the estimated noise. The baseline is the sample median and the noise estimate is 1.4826 times the median absolute deviation from it. The detector requires a fall and rise of half the threshold to separate nearby maxima. It refines the apex position on a local parabola where the spacing permits. Try **Negative** or **Both** for inverted signals. Press **Detect** after changing the controls.
+
+For ¹H, **Join ≤ ppm** groups consecutive same-sign lines separated by at most 0.02 ppm. A group’s centre is the midpoint between its outermost lines and its height is the strongest signed excursion. For ¹³C, the default gap is zero. Set the gap to zero for individual lines. A split signal may yield several centres, and nearby signals can merge. This heuristic makes no assignment of multiplicity or coupling.
+
+1. For the **¹H** example, leave the defaults. The detector finds 19 lines and six centres. Uncheck 7.2601 and 1.5469 ppm to compare the four main groups. The remaining positions are near 3.419, 1.841, 1.464 and 0.932 ppm.
+2. For **¹³C**, set **Min height %** to 2, choose **Detect** and uncheck the three lines around 77 ppm. Compare the four remaining peaks. Review the two close carbon shifts around 34 ppm.
+3. **Peaks CSV** saves selected centres, heights, line counts and bounds. Up to 512 centres can be compared. Raise the threshold if the list is too long. Changing a selection or running detection again clears the linked assignments. Manual assignments survive switching views. A separate pasted peak list uses the original two-sided stick comparison. **Clear comparison** keeps the measured trace. **Remove** discards the trace, its areas and its linked comparison.
+
+On [archived measurements](test/nmr-0.11.2.md), default detection found 422 of 499 assigned ¹H positions and 1,081 of 1,117 assigned ¹³C positions. Only 39% of individually listed proton lines were recovered without grouping. Look at the actual trace before deciding whether to lower the threshold, exclude an extra peak or combine lines.
+
+### Measure relative areas
+
+Choose **Integrate** and drag from one baseline point to another, or enter the two ppm limits under **Integrals** and choose **Add area**. Chemica integrates the original signed intensities by the trapezoid rule, interpolates both endpoints and subtracts the straight line between them. Zooming only changes the display. Each region is independent, so overlapping ranges can count the same area more than once. **Areas CSV** includes the exact limits, signed area, first-region scale and relative area.
+
+In the proton example, enter 3.48–3.36, 1.90–1.77, 1.52–1.40 and 1.00–0.86 ppm. Set **First area** to 2. The four ratios are approximately **2.00, 2.00, 1.99 and 3.06**. They are consistent with three CH₂ groups and one CH₃. Removing the first range changes the reference. A zero reference gives no ratio. Poor phasing, an uneven baseline, overlap or partial relaxation can change these values. Routine ¹³C areas should not be interpreted as carbon counts.
+
+### Import limits and JavaScript API
+
+Import a processed 1D ¹H or ¹³C JCAMP-DX text file up to 16 MiB, with 2 to 1,048,576 samples. Supported layouts include numeric XYPOINTS, XYDATA with numeric, packed signed or SQZ/DIF/DUP encoding, and a single real X/R NTUPLES channel. LINK containers must have one matching channel. Embedded peak tables and imaginary channels are ignored. Multidimensional data, raw FIDs, phase correction, Fourier transformation and automated solvent identification are outside this version.
+
+The decoder returns descending ppm. A Hz axis requires the observe frequency in MHz. A supplied `.SHIFT REFERENCE` uses a one-based data point. Check the axis against a known reference, especially if the exporter rounded line positions. See the [JCAMP-DX NMR protocol](https://old.iupac.org/jcamp/protocols/dxnmr01.pdf) and [5.01 reference conventions](https://old.iupac.org/jcamp/protocols/dx5-01-corrected.pdf#page=6). A missing nucleus can be supplied by the caller or inferred from the selected tab, with a notice. A contradicting label is rejected.
+
+```js
+const text = await file.text()
+const trace = Chemica.readNMR(text, { nucleus: '1H' })
+const detection = Chemica.pickNMRPeaks(trace, {
+  noise: 6, minPercent: 1, gap: 0.02, polarity: 'positive'
+})
+const region = Chemica.integrateNMR(trace, 3.48, 3.36)
+
+const panel = Chemica.mountNMR(container, editor, { nucleus: '1H' })
+panel.loadSpectrum(text)
+console.log(panel.getSpectrumView(), panel.getSpectrum(), panel.getIntegrals())
+```
+
+The three pure functions are also named exports of `chemica.mjs`. `trace.x` and `trace.y` are Float64 arrays. `detection.peaks` contains `ppm`, `height`, `index`, `lines`, `from` and `to`. The API defaults to ungrouped maxima for both nuclei. Pass `gap: 0.02` to reproduce the proton panel. `integrateNMR` returns `from`, `to`, `area` and `baseline`. The default baseline is `'linear'`, or pass `{ baseline: 'zero' }` to integrate without baseline subtraction.
+
+`panel.setSpectrumView('predicted' | 'experimental' | 'comparison')` changes the view. With predictions ready and no existing peak list, choosing comparison uses the selected detections. `panel.getSpectrum()` and `panel.getIntegrals()` return copies. `panel.clearSpectrum()` removes the active trace. Files stay in browser memory. The two example files live under `demo/spectra/` and are optional for embedding the library.
+
+## Compare experimental shifts
+
+1. Choose **Ethyl acetate** in the [demo](demo/index.html#nmr). Select **¹³C Carbon** or **¹H Proton**. For the proton example, select **CDCl₃**.
+2. Open **Compare experimental shifts** and choose **Use CDCl₃ example**. The [published shifts](https://doi.org/10.1021/jo971176v) are also available for acetone and benzene. The button loads the measured list. Solvent selection stays under your control.
+3. Compare the predicted sticks above the axis with the orange measurements below. Select a stick or an atom number to locate that group in the drawing. Zoom by dragging across a crowded region. **Full range** restores all positions.
+4. Inspect **Review** rows first. Choose a measured peak to lock the pair or **Unassigned** to leave the prediction out. Choose **Auto** to release one lock or **Reset assignments** to release all locks. The remaining peaks are paired again each time.
+5. Download **Comparison CSV** for the current pairing, or **CSV** beside the title for the original prediction table.
+
+### Review overlapping peaks
+
+Choose **¹H overlap** or **¹³C overlap** in the demo, then **Compare experimental shifts → Use measured shifts**. The demo opens the appropriate nucleus. Select **All solvents** for the proton example. The archived proton record has no reported solvent.
+
+Use the **Matching** menu to compare the same measurements, tolerance and locked rows.
+
+- **Distance only** reproduces 0.11.0. It pairs as many signals as possible within tolerance, then minimizes the sum of absolute ppm differences.
+- **Adaptive** starts with that pairing. For ¹³C, it weighs each deviation by the typical error at that signal's HOSE level. A strong local match can keep a nearby peak while a less certain prediction takes another. For ¹H, a logistic regression scores possible exchanges of two competing peaks. It skips tied estimates, unresolved rows and exchanges within the same parent. Both methods keep the same number of pairs.
+- A blue **Distance only** note shows the earlier pairing when Adaptive changed a row. Both methods keep manual locks and exclusions. Check the original assignment in the menu before accepting a change. **Review** means more than one assignment is plausible within the chosen window.
+
+For [nmrshiftdb2](https://nmrshiftdb.nmr.uni-koeln.de/portal) record 20170614, the predicted ¹H positions are 7.482 and 7.426 ppm. Distance only assigns 7.32 and 7.04 ppm. Adaptive exchanges those measurements, in agreement with the recorded atom groups. Both pairings have the same total absolute error for those two rows. A lower error alone cannot establish which assignment is right.
+
+The ¹³C example uses record 21111, including two measurements at 137.3 and 137.5 ppm. The production index can include that structure. The [validation report](test/nmr-0.11.1.md) uses separate reference data and describes the limited evidence for a general ¹H improvement. Import one centre for each measured signal. The matcher cannot split a single unresolved line into multiple observations.
+
+### Use your own measurements
+
+Paste one chemical shift per line or a single row such as `4.12, 2.05, 1.26`. Use a decimal point and one centre per resonance. Individual lines of a multiplet would each count as a peak. Choose **Open CSV / TXT** or drop a file on the input. Multi-column tables need a header. For example, this file describes the three proton shifts of ethyl acetate.
+
+```csv
+nucleus,ppm
+1H,4.12
+1H,2.05
+1H,1.26
+```
+
+The optional `nucleus` column must match the active tab on every row. Tables accept commas, tabs or semicolons and one shift field such as `ppm`, `shift`, `chemical_shift`, `measured_ppm` or `observed_ppm`. Other fields, including heights, are ignored. Blank lines and lines starting with `#` are skipped. A malformed row rejects the whole import and preserves the last successful comparison. Limits are 512 peaks, 128 KiB per file and −1000 to 1000 ppm per shift. For a processed spectrum, use the [JCAMP-DX importer](#open-a-measured-spectrum).
+
+Each nucleus retains its own peak list while you switch nuclei or demo tabs. Changing the proton solvent recalculates suggestions and releases locks if predictions change. Editing the drawing clears both comparisons to avoid assigning old peaks to a new structure. Data stay in memory in the browser. **Clear comparison** removes the active list. Save your CSV before editing the drawing or reloading the page.
+
+### Interpret the assignments
+
+- The initial **Tolerance** is ±0.5 ppm for ¹H and ±5 ppm for ¹³C. Adjust it for your data. These are matching windows. They do not express prediction uncertainty.
+- Both methods choose the greatest number of one-to-one pairs inside the window. **Review** marks competing candidates. The menu lists peaks in order of distance and gives the original peak number. Picking an automatic match for another row frees that row for reassignment. Release a locked peak before assigning it elsewhere.
+- **Missing** means a predicted shift lacks a paired measurement. **Extra** lists unused measured peaks. **Outside** means you locked a pair beyond tolerance. **Tied** and **Pair** retain the underlying proton model's limitations. One measured centre can be used only once. Coincident measured values remain separate if you explicitly supply them more than once.
+- **Δ** is predicted minus measured in ppm. **MAE** averages absolute differences and **RMSE** is the square root of the mean squared difference. They include all paired rows, including manually locked outliers. Each row counts once regardless of the number of equivalent atoms. With no matches both metrics are blank in CSV and shown as dashes. Exchangeable and unsupported groups without a predicted shift are omitted.
+- **Automatic pairing can hide large errors or suggest the wrong atom.** Verify assignments against your experimental evidence before evaluating a model. The [validation report](test/nmr-0.11.0.md) compares automatic pairing with known labels. Agreement alone cannot establish identity, purity or stereochemistry.
+
+### Compare in a web app
+
+```js
+await editor.importStructure('smiles', 'CCOC(=O)C');
+const prediction = await editor.predictNMR({ nucleus: '1H', solvent: 'CDCl3' });
+const measured = [4.12, 2.05, 1.26];
+const report = Chemica.compareNMR(prediction, measured); // adaptive
+const earlier = Chemica.compareNMR(prediction, measured, { matching: 'distance' });
+console.log(report.reassigned, earlier.matched);
+console.table(report.rows);
+console.log(report.matched, report.mae, report.rmse);
+
+const edited = Chemica.compareNMR(prediction, measured, {
+  tolerance: 0.4,
+  overrides: { 0: 0, 2: null },
+});
+```
+
+`compareNMR` is also a named export of `chemica.mjs`. Pass the complete prediction plus an array of numbers or the text of a peak list. The call is synchronous and leaves the prediction and drawing unchanged. In `overrides`, keys are zero-based indices into `prediction.signals`. Values are zero-based indices in the original measured list. `null` explicitly excludes a row. In the example, the first prediction is locked to the first peak and the third remains unassigned. Assigning a peak twice throws an error.
+
+Set `matching` to `'adaptive'` (default) or `'distance'` for either `compareNMR` or `panel.loadExperimental`. The result gives `matching` and `reassigned` (number of rows differing from distance matching). Each row has a boolean `reassigned` and a zero-based `distancePeakIndex`, which can be `null`. The comparison CSV adds `matching`, `reassigned`, `distance_peak` and `distance_ppm`. If prediction metadata are missing, the affected comparison can fall back to distance matching.
+
+The result includes `rows`, `measured`, `matched`, `missing`, `extra` (unused peak indices), `ambiguous` (number of competing matches), `omitted` (groups without predictions), `tolerance`, `mae` and `rmse`. Each row provides `signalIndex`, `atoms`, `predicted`, `peakIndex`, `observed`, `delta`, `manual`, `outside`, `ambiguous` and `candidates`. Missing numeric values are `null`. Atom IDs and the signal and peak numbers shown in the CSV start at one.
+
+After a mounted NMR panel shows predictions, use `panel.loadExperimental(measured, options)`, `panel.getComparison()` and `panel.clearExperimental()` for the active nucleus. The first two return copies of the comparison. `getComparison()` returns `null` while no comparison is active. `panel.hasExperimental()` also checks the other nucleus and any draft text.
+
 ## ¹H proton shifts
 
 Load **Ethanol** and select **¹H Proton**. The CH₃ and CH₂ rows show the two predicted shifts. **Count** gives 3H and 2H. The OH row carries one exchangeable proton and no shift. Choose a row to locate the parent atoms, or select an atom to highlight all its assignments. Drag across a region of the descending ppm scale to zoom. **Full range** restores the axis.
@@ -117,7 +237,7 @@ Compare [current errors by rating](test/nmr-0.9.3.md) with the [earlier HOSE res
 
 Formal charges are preserved, including opposite charges in the same molecule. Charged environments have limited coverage, so the panel flags them and lists any unmatched atoms. No neutral analog is substituted. If some carbons are unmatched, the summary counts matched carbon atoms separately from equivalent groups.
 
-Seven charged drawings have a separate **Experimental comparison**. Chemica assigns the measurements to atom numbers even when there is no HOSE prediction. Measurements do not contribute to predicted sticks, confidence or match counts. The first two references are reported for the named salts.
+Seven charged drawings have a separate **Published reference** section. Chemica assigns the measurements to atom numbers even when there is no HOSE prediction. Measurements do not contribute to predicted sticks, confidence or match counts. The first two references are reported for the named salts.
 
 - Methylammonium ion · [methylammonium iodide in DMSO-d₆, US 2025/0214937 A1](https://patents.google.com/patent/US20250214937A1/en) · 25.00 ppm
 - Acetate ion · [sodium acetate in D₂O, NMIA QNMR006](https://www.lgcstandards.com/medias/sys_master/root/he9/h8d/11115651825694/COA_NMIAQNMR006_ST-WB-CERT-6905048-1-1-1/COA-NMIAQNMR006-ST-WB-CERT-6905048-1-1-1.PDF#page=4) · 181.4 and 23.1 ppm
@@ -156,7 +276,7 @@ The result also includes `ambiguousStereo`. Each signal has `refined` and `struc
 
 Use one connected organic molecule with up to 300 drawn atoms. The supported elements are H, C, N, O, F, Si, P, S, Cl, Br and I. Unsupported nuclei, disconnected fragments, reactions, queries, radicals, unsupported isotopes or elements, special bonds, impossible valences and carbon-free inputs reject with a message.
 
-`Chemica.mountNMR(element, editor)` creates a live panel that follows drawing and selection changes. The returned controller exposes `getNucleus()`, `setNucleus(value)`, `getSolvent()`, `setSolvent(value)`, `refresh()` and `destroy()`. Both the panel and `predictNMR()` default to `13C`. Module users can import `mountNMR` from `chemica.mjs`. The demo mounts the panel only when the tab is open. Each nucleus starts its own local Web Worker on its first valid request and caches its reference index until the editor frame is closed or reloaded. Molecules stay in the browser.
+`Chemica.mountNMR(element, editor)` creates a live panel that follows drawing and selection changes. The returned controller exposes `getNucleus()`, `setNucleus(value)`, `getSolvent()`, `setSolvent(value)`, `refresh()` and `destroy()`. Both the panel and `predictNMR()` default to `13C`. Module users can import `mountNMR` from `chemica.mjs`. The demo mounts the panel on first opening the tab and retains it while there is experimental input. Each nucleus starts its own local Web Worker on its first valid request and caches its reference index until the editor frame is closed or reloaded. Molecules stay in the browser.
 
 ## Deployment and data
 
@@ -170,6 +290,9 @@ The checked-in data support offline builds once dependencies are installed. The 
 
 Run `npm ci` and `npm run build` first. The browser tests use Python Playwright and Chromium.
 
+- `npm run test:nmr-spectrum` checks the decoder, detection, integration and browser workflow on both nuclei. See the [measured spectra report](test/nmr-0.11.2.md) for the optional full archive test.
+- `npm run test:nmr-comparison` checks automatic and manual matching, importing, downloads, linked selection and mobile layouts.
+- `npm run test:nmr-comparison-validation` checks the frozen experimental panels. See the [adaptive comparison report](test/nmr-0.11.1.md) for CSV output, scoring rules and reproduction.
 - `npm run test:proton` checks grouping, explicit H, isotopes, ten BMRB comparisons, API compatibility, downloads, linked selection, mobile layout and recovery after a failed load.
 - `npm run test:proton-literature` checks 22 sites in two solvents against [Gottlieb et al., Table 1](https://research.cbc.osu.edu/mcgrier.1/wp-content/uploads/2014/12/nmr-shifts.pdf#page=2).
 - `npm run test:proton-experimental` scores the original 86 structures. Append `-- --solvents` to request the recorded solvent or `-- --fresh` to test 300 additional structures. See [¹H results and reproduction](test/proton-0.9.2.md).

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { Molecule } from 'openchemlib';
+import { compareNMR } from '../src/nmr-comparison.js';
 import { predictProtons } from '../src/proton-model.js';
 
 const load = path => JSON.parse(gunzipSync(readFileSync(path)));
@@ -45,6 +46,8 @@ for (const [smiles, key, sites] of examples) {
   const pooled = predict('all');
   for (const [index, solvent] of ['CDCl3', 'DMSO-d6'].entries()) {
     const specific = predict(solvent);
+    const measuredList = sites.map(site => site[index+1]).sort((a,b) => b-a);
+    const automatic = compareNMR({ nucleus:'1H', signals:specific, solvent }, measuredList);
     for (const [parent, ...values] of sites) {
       const measured = values[index];
       const atSite = signals => signals.filter(s => s.atoms.includes(parent));
@@ -53,8 +56,10 @@ for (const [smiles, key, sites] of examples) {
       const estimate = signals => matches.length ? mean(atSite(signals).map(s => s.ppm)) : null;
       const baseline = estimate(pooled), prediction = estimate(specific);
       const error = ppm => ppm == null ? null : +Math.abs(measured - ppm).toFixed(5);
+      const suggestion = automatic.rows.find(r => r.atoms.includes(parent) && r.observed !== null);
       rows.push({ smiles, key, parent, solvent, measured, baseline, prediction,
-        used: matches[0]?.solventUsed, pooledError: error(baseline), error: error(prediction) });
+        used: matches[0]?.solventUsed, pooledError: error(baseline), error: error(prediction),
+        automatic_ppm:suggestion?.observed, compatible:suggestion?.observed === measured, review:suggestion?.ambiguous });
     }
   }
 }
@@ -62,6 +67,11 @@ assert.equal(rows.length, 44);
 for (const solvent of ['CDCl3', 'DMSO-d6', 'both']) {
   const targets = rows.filter(r => solvent === 'both' || r.solvent === solvent);
   const matched = targets.filter(r => r.error != null);
+  const paired = targets.filter(r => r.automatic_ppm != null);
+  console.log(solvent, 'automatic', paired.length, 'compatible', paired.filter(r => r.compatible).length,
+    'review', paired.filter(r => r.review).length);
+  assert.equal(paired.length, solvent === 'both' ? 40 : 20);
+  assert(paired.every(r => r.compatible), 'Published proton peak assignments changed');
   const mae = field => mean(matched.map(r => r[field]));
   assert(matched.length >= .9 * targets.length && mae('error') < .25 && mae('pooledError') < .25);
   console.log(solvent, matched.length + '/' + targets.length,

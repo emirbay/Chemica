@@ -3,50 +3,8 @@ import { rankConformers } from './conformer-ml.js';
 import { combine, fragment } from './conformer-fragments.js';
 import { Molecule, ConformerGenerator, ForceFieldMMFF94 } from 'openchemlib';
 
-// Horn's quaternion alignment. A proper rotation cannot superimpose a mirror
-// image. Correspondences use the input atom order, without matching hydrogens.
-export function alignedRmsd(a, b) {
-  const centered = xyz => {
-    const mean = [0, 1, 2].map(k => xyz.reduce((s, p) => s + p[k], 0) / xyz.length);
-    return xyz.map(p => p.map((x, k) => x - mean[k]));
-  };
-  const left = centered(a), right = centered(b);
-  const cov = Array(9).fill(0);
-  let norm = 0;
-  for (let n = 0; n < left.length; n++) {
-    for (let i = 0; i < 3; i++) {
-      norm += left[n][i] ** 2 + right[n][i] ** 2;
-      for (let j = 0; j < 3; j++) cov[3*i+j] += left[n][i] * right[n][j];
-    }
-  }
-  const [xx,xy,xz,yx,yy,yz,zx,zy,zz] = cov;
-  const m = [
-    [xx+yy+zz, yz-zy, zx-xz, xy-yx],
-    [yz-zy, xx-yy-zz, xy+yx, zx+xz],
-    [zx-xz, xy+yx, yy-xx-zz, yz+zy],
-    [xy-yx, zx+xz, yz+zy, zz-xx-yy],
-  ];
-  // Jacobi diagonalization of a real symmetric 4x4 matrix.
-  for (let iter = 0; iter < 12; iter++) {
-    for (let i = 0; i < 3; i++) for (let j = i+1; j < 4; j++) {
-      if (Math.abs(m[i][j]) < 1e-12) continue;
-      const angle = Math.atan2(2*m[i][j], m[j][j]-m[i][i]) / 2;
-      const c = Math.cos(angle), s = Math.sin(angle);
-      for (let k = 0; k < 4; k++) {
-        const x = m[k][i], y = m[k][j];
-        m[k][i] = c*x-s*y;
-        m[k][j] = s*x+c*y;
-      }
-      for (let k = 0; k < 4; k++) {
-        const x = m[i][k], y = m[j][k];
-        m[i][k] = c*x-s*y;
-        m[j][k] = s*x+c*y;
-      }
-    }
-  }
-  const optimum = Math.max(...m.map((row,i) => row[i]));
-  return Math.sqrt(Math.max(0, norm-2*optimum) / a.length);
-}
+import { alignedRmsd } from './conformer-fit.js';
+export { alignedRmsd };
 
 const radii = { H: 0.31, C: 0.76, N: 0.71, O: 0.66, F: 0.57, P: 1.07, S: 1.05, Cl: 1.02, Br: 1.20, I: 1.39 };
 function plausible(atoms, bonds, xyz) {

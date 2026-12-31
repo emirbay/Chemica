@@ -21,7 +21,7 @@ try:
         p=b.new_page()
         p.goto(f'http://127.0.0.1:{server.server_port}/test/other.html')
         p.add_script_tag(url='/dist/chemica.js')
-        assert p.evaluate("async()=>{window.e=await Chemica.createEditor('sketch');return Chemica.version}")=='0.10.2'
+        assert p.evaluate("async()=>{window.e=await Chemica.createEditor('sketch');return Chemica.version}")==json.loads(Path('package.json').read_text())['version']
         for cod in selected:
             path=folder/(cod+'.gz')
             if path.exists():continue

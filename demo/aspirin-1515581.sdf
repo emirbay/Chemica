@@ -1,0 +1,113 @@
+Aspirin · COD 1515581
+ OpenBabel03191921593D
+
+ 13 13  0  0  0  0  0  0  0  0999 V2000
+    4.4553   -1.1981   -4.2837 O   0  0  0  0  0  0  0  0  0  0  0  0
+    5.0256   -1.5727   -5.3025 C   0  0  0  0  0  0  0  0  0  0  0  0
+    4.9847   -0.9003   -6.4264 O   0  0  0  0  0  0  0  0  0  0  0  0
+    5.7941   -2.8419   -5.3182 C   0  0  0  0  0  0  0  0  0  0  0  0
+    6.4951   -3.3493   -6.4174 C   0  0  0  0  0  0  0  0  0  0  0  0
+    5.8108   -3.5920   -4.1387 C   0  0  0  0  0  0  0  0  0  0  0  0
+    6.4971   -2.6921   -7.6572 O   0  0  0  0  0  0  0  0  0  0  0  0
+    7.1595   -4.5517   -6.3476 C   0  0  0  0  0  0  0  0  0  0  0  0
+    6.4911   -4.7873   -4.0567 C   0  0  0  0  0  0  0  0  0  0  0  0
+    7.3994   -1.6794   -7.8065 C   0  0  0  0  0  0  0  0  0  0  0  0
+    7.1673   -5.2720   -5.1656 C   0  0  0  0  0  0  0  0  0  0  0  0
+    8.2000   -1.3985   -6.9594 O   0  0  0  0  0  0  0  0  0  0  0  0
+    7.2405   -1.0244   -9.1301 C   0  0  0  0  0  0  0  0  0  0  0  0
+  1  2  2  0  0  0  0
+  2  3  1  0  0  0  0
+  2  4  1  0  0  0  0
+  4  5  2  0  0  0  0
+  4  6  1  0  0  0  0
+  5  7  1  0  0  0  0
+  5  8  1  0  0  0  0
+  6  9  2  0  0  0  0
+  7 10  1  0  0  0  0
+  8 11  2  0  0  0  0
+  9 11  1  0  0  0  0
+ 10 12  2  0  0  0  0
+ 10 13  1  0  0  0  0
+M  END
+>  <_atom_site_attached_hydrogens>
+no
+
+>  <C1-Problems>
+
+
+>  <COD Number>
+1515581
+
+>  <Substance Name>
+Aspirin form II
+
+>  <Chemical Name>
+
+
+>  <Authors>
+Varughese, Sunil; Kiran, M. S. R. N.; Solanko, Katarzyna A.; Bond, Andrew D.; Ramamurty, U.; Desiraju, Gautam R.
+
+>  <Title>
+Interaction anisotropy and shear instability of aspirin polymorphs established by nanoindentation
+
+>  <Journal>
+Chemical Science
+
+>  <Year>
+2011
+
+>  <Volume>
+2
+
+>  <Issue>
+11
+
+>  <First Page>
+2236
+
+>  <Last Page>
+
+
+>  <DOI>
+10.1039/c1sc00430a
+
+>  <Method>
+
+
+>  <Radiation>
+
+
+>  <Wavelength>
+0.71073
+
+>  <R-factor all>
+0.0522
+
+>  <Cell length a>
+12.1016
+
+>  <Cell length b>
+6.4721
+
+>  <Cell length c>
+11.3344
+
+>  <Cell alpha>
+90.00
+
+>  <Cell beta>
+111.593
+
+>  <Cell gamma>
+90.00
+
+>  <Cell volume>
+825.44
+
+>  <Symmetry group>
+P 1 21/c 1
+
+>  <Symmetry group Hall>
+-P 2ybc
+
+$$$$

@@ -1,4 +1,7 @@
 import { solvents, validateSolvent } from './proton-solvents.js';
+import { comparisonInput, comparisonReport, comparisonStyle, mountComparison } from './nmr-comparison-panel.js';
+import { traceMarkup, traceStyle } from './nmr-trace-view.js';
+import { mountTrace } from './nmr-trace-panel.js';
 import { style } from './nmr-panel-style.js';
 
 const types = {
@@ -7,12 +10,13 @@ const types = {
 const unit = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const solventLabel = id => id === 'all' ? 'Pooled' : solvents.find(([key]) => key === id)[1];
 const template = `
-<style>${style}</style>
+<style>${style}${comparisonStyle}${traceStyle}</style>
 <div id="nucleus" role="radiogroup" aria-label="NMR nucleus">
   <label><input id="nucleus-13c" name="nucleus" type="radio" value="13C"><span>¹³C Carbon</span></label>
   <label><input id="nucleus-1h" name="nucleus" type="radio" value="1H"><span>¹H Proton</span></label>
 </div>
 <label id="conditions" class="spread" hidden>Solvent<select id="solvent"></select></label>
+${traceMarkup}
 <div id="status" role="status"><span id="message"></span><button id="retry" hidden>Try again</button></div>
 <div id="results" hidden>
   <section>
@@ -22,6 +26,7 @@ const template = `
     </div>
     <p id="summary" class="sub"></p>
     <p id="solvent-summary" class="sub" hidden></p>
+    ${comparisonInput}
     <div id="spectrum">
       <div class="spread" id="tools">
         <span>Chemical shift δ (ppm)</span>
@@ -36,10 +41,11 @@ const template = `
     </div>
     <div id="notice" role="status" hidden></div>
     <div id="reference" hidden>
-      <div class="spread"><strong>Experimental comparison</strong><a id="source" target="_blank" rel="noopener noreferrer"></a></div>
+      <div class="spread"><strong>Published reference</strong><a id="source" target="_blank" rel="noopener noreferrer"></a></div>
       <p id="sample"></p>
     </div>
   </section>
+  ${comparisonReport}
   <section class="assignments">
     <div class="spread"><h3 id="assignment-title">Carbon assignments</h3><button id="reset" hidden>Clear selection</button></div>
     <div class="grid head">
@@ -135,7 +141,9 @@ function download(lines, name) {
 }
 
 const margin = 19;
-function plot(svg, signals, active, lo, hi, proton) {
+const midline = 95;
+function plot(svg, signals, active, lo, hi, proton, comparison) {
+  const baseline = comparison ? midline : 155;
   const width = Math.max(180, svg.clientWidth);
   const span = hi - lo;
   const x = (ppm) => margin + (width - 2 * margin) * (hi - ppm) / span;
@@ -147,7 +155,7 @@ function plot(svg, signals, active, lo, hi, proton) {
     const ppm = +(i * step).toFixed(2), pos = x(ppm);
     markup += `<path d="M${pos} 42V157" stroke="#e0e8ee" stroke-dasharray="3 4"/><text x="${pos}" y="174" fill="#526978" text-anchor="middle">${ppm}</text>`;
   }
-  markup += `<path d="M${margin} 155H${width - margin}" stroke="#8297a4"/>`;
+  markup += `<path d="M${margin} ${baseline}H${width - margin}" stroke="#8297a4"/>`;
   // Label as many sticks as fit, reserving the first row for selected peaks.
   const labels = [[], []];
   const drawn = new Set();
@@ -162,15 +170,38 @@ function plot(svg, signals, active, lo, hi, proton) {
       labels[row].push(pos);
       markup += `<text x="${pos}" y="${row ? 31 : 15}" fill="${tint}" text-anchor="middle">${s.ppm.toFixed(proton ? 2 : 1)}</text>`;
     }
-    if (active(s)) markup += `<rect x="${pos-5}" y="37" width="10" height="118" fill="${tint}" opacity=".13"/>`;
-    markup += `<path class="line" d="M${pos} 43V155" stroke="${tint}" stroke-width="${active(s) ? 3.5 : 2}" stroke-linecap="round"><title>${s.ppm.toFixed(2)} ppm · ${proton ? integral + "H · " : ""}${proton ? 'Environment' : 'HOSE'} level ${s.level}${s.saturated ? ' (whole molecule)' : ''} · ${confidenceLabel(s.confidence)} confidence · ${s.atoms.join(', ')}</title></path>`;
+    if (active(s)) markup += `<rect x="${pos-5}" y="37" width="10" height="${baseline-37}" fill="${tint}" opacity=".13"/>`;
+    markup += `<path class="line" d="M${pos} 43V${baseline}" stroke="${tint}" stroke-width="${active(s) ? 3.5 : 2}" stroke-linecap="round"><title>${s.ppm.toFixed(2)} ppm · ${proton ? integral + "H · " : ""}${proton ? 'Environment' : 'HOSE'} level ${s.level}${s.saturated ? ' (whole molecule)' : ''} · ${confidenceLabel(s.confidence)} confidence · ${s.atoms.join(', ')}</title></path>`;
+  }
+  if (comparison) {
+    const byPeak = new Map(comparison.rows.filter(r => r.observed !== null).map(r => [r.peakIndex, r]));
+    const marked = new Set();
+    const items = comparison.measured.map((ppm,k) => ({ ppm, row:byPeak.get(k) }))
+      .filter(p => p.ppm >= lo && p.ppm <= hi);
+    const selected = p => !!p.row && active(signals[p.row.signalIndex]);
+    const shown = [];
+    for (const p of items.sort((a,b) => Number(selected(b)) - Number(selected(a)))) {
+      const { ppm, row } = p;
+      if (marked.has(ppm)) continue;
+      marked.add(ppm);
+      const pos = x(ppm), tint = '#ac430c';
+      if (selected(p)) {
+        markup += `<rect x="${pos-5}" y="95" width="10" height="43" fill="${tint}" opacity=".16"/>`;
+        markup += `<path d="M${x(row.predicted)} 80L${pos} 110" stroke="#637587" stroke-dasharray="3 2"/>`;
+      }
+      markup += `<path class="measured" d="M${pos} 95V133" stroke="${tint}" stroke-width="${selected(p) ? 4 : 2}" stroke-linecap="round"><title>${ppm} ppm · ${row ? 'Atoms ' + row.atoms.join(', ') : 'Extra peak'}</title></path>`;
+      if (shown.every(v => Math.abs(v-pos) > 37)) {
+        markup += `<text x="${pos}" y="150" fill="${tint}" text-anchor="middle">${ppm.toFixed(proton ? 2 : 1)}</text>`;
+        shown.push(pos);
+      }
+    }
   }
   // Only internal colors, confidence labels and numeric data enter the SVG.
   svg.innerHTML = markup + '<rect id="brush" y="38" height="117" width="0" fill="#1754bb" opacity=".13"/>';
 }
 
 /** A live panel for an existing editor. Subscribe only while mounted. */
-export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', solvent: initialSolvent = 'all' } = {}) {
+export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', solvent: initialSolvent = 'all', experimentalExample, spectrumExample } = {}) {
   if (initial !== '13C' && initial !== '1H') throw new RangeError('Choose ¹³C or ¹H for NMR prediction.');
   let nucleus, proton, solvent = validateSolvent(initialSolvent);
   const box = document.createElement('div');
@@ -207,23 +238,44 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
     get('proton-help').hidden = !proton;
     get('carbon-help').hidden = proton;
     get('data').href = new URL(proton ? 'nmr/1h.json.gz' : 'nmr/13c.json.gz', base);
-    svg.setAttribute('aria-label', 'Predicted ' + label.toLowerCase() + ' spectrum with decreasing ppm from left to right');
     get('tip').textContent = proton ? 'Select a stick or row to locate its atoms. Drag to zoom. Counts come from the drawing.'
       : 'Choose a peak or row to select its atoms. Drag across the spectrum to zoom.';
     get('support').textContent = proton ? 'Expected ¹H counts include equivalent sites. Confidence reflects reference support. Splitting is not simulated.'
       : 'Confidence uses match depth, reference count and spread. Individual errors can be larger than the reference SD.';
+    comparison = null;
+    signals = [];
+    traces.switchTo(nucleus);
     refresh();
   }
   get('nucleus').onchange = e => setNucleus(e.target.value);
 
   let timer, revision = 0, dead = false, rows = [], signals = [], selected = new Set();
-  let low, high, lo, hi, drag;
+  let low, high, lo, hi, drag, comparison;
   const chosen = s => s.atoms.some(a => selected.has(a)) || !!s.hydrogens?.some(a => selected.has(a));
+  const traces = mountTrace(get, {
+    signals: () => signals, comparison: () => comparison, chosen, select, redraw, download, example:spectrumExample,
+    compare: peaks => experimental.loadExperimental(peaks,{},'trace'), clear: key => experimental.forget(key),
+  });
+  const experimental = mountComparison(get, select, chosen, (c, reset) => {
+    comparison = c;
+    traces.status();
+    if (reset) {
+      const values = [...signals.map(s => s.ppm), ...(c?.measured || [])];
+      const max = Math.max(0,...values), min = values.length ? Math.min(...values) : 0;
+      high = hi = proton ? Math.max(12, Math.ceil(max + 0.5)) : Math.max(220, Math.ceil(max / 10) * 10);
+      low = lo = proton ? Math.min(0, Math.floor(min - 0.2)) : Math.min(0,Math.floor(min / 10) * 10);
+    }
+    redraw();
+  }, experimentalExample, traces.comparisonChanged);
   function redraw() {
+    const visible = traces.view()==='comparison' && comparison;
+    get('badge').textContent = visible ? 'Comparison' : 'Predicted';
+    svg.setAttribute('aria-label', (proton ? '¹H' : '¹³C') + (visible ? ' predictions above measured shifts' : ' predictions') + ', decreasing ppm from left to right');
+    traces.plot();
     if (!signals.length || !svg.clientWidth) return;
     get('full').disabled = get('out').disabled = lo === low && hi === high;
     get('in').disabled = hi - lo <= (proton ? 0.100001 : 1);
-    plot(svg, signals, chosen, lo, hi, proton);
+    plot(svg, signals, chosen, lo, hi, proton, visible);
   }
   function zoom(center, width) {
     width = Math.min(high - low, Math.max(proton ? 0.1 : 1, width));
@@ -258,6 +310,16 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
     drag = null;
     if (Math.abs(start - end) > 6) return zoom((ppm(start)+ppm(end))/2, Math.abs(ppm(start)-ppm(end)));
     redraw();
+    if (comparison && traces.view()==='comparison' && e.clientY - svg.getBoundingClientRect().top > midline) {
+      const value = comparison.measured.filter(v => v >= lo && v <= hi)
+        .sort((a,b) => Math.abs(a-ppm(end)) - Math.abs(b-ppm(end)))[0];
+      if (value != null && Math.abs(value - ppm(end)) <= Math.abs(ppm(14) - ppm(0))) {
+        const atoms = [...new Set(comparison.rows.filter(r => r.observed === value).flatMap(r => r.atoms))];
+        get('peak-info').textContent = value + ' ppm · ' + (atoms.length ? 'Atoms ' + atoms.join(', ') : 'Extra measured peak');
+        select(atoms);
+      }
+      return;
+    }
     const nearest = signals.filter((s) => s.ppm >= lo && s.ppm <= hi)
       .sort((a,b) => Math.abs(a.ppm-ppm(end)) - Math.abs(b.ppm-ppm(end)))[0];
     if (nearest && Math.abs(nearest.ppm - ppm(end)) <= Math.abs(ppm(14) - ppm(0))) {
@@ -272,6 +334,7 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
     if (dead || current !== revision) return;
     selected = new Set(String(sel?.atoms || '').split(',').filter(Boolean).map(Number));
     Array.from(get('rows').children).forEach((button,i) => button.setAttribute('aria-pressed', String(chosen(rows[i]))));
+    experimental.selection();
     get('reset').hidden = !rows.some(chosen);
     const focus = signals.find(chosen);
     if (focus && (focus.ppm < lo || focus.ppm > hi)) zoom(focus.ppm, hi-lo);
@@ -285,7 +348,11 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
 
   function pending(text, retry = false) {
     drag = null;
+    experimental.pause();
+    comparison = null;
     rows = signals = [];
+    traces.status();
+    traces.plot();
     get('rows').replaceChildren();
     svg.replaceChildren();
     get('save').onclick = null;
@@ -396,9 +463,8 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
       button.onclick = () => select(s.atoms);
       return button;
     }));
-    high = hi = proton ? Math.max(12, Math.ceil((signals[0]?.ppm || 0) + 0.5)) : Math.max(220, Math.ceil((signals[0]?.ppm || 0) / 10) * 10);
-    low = lo = proton ? Math.min(0, Math.floor((signals.at(-1)?.ppm || 0) - 0.2)) : Math.min(0, Math.floor((signals.at(-1)?.ppm || 0) / 10) * 10);
-    redraw();
+    experimental.show(result);
+    traces.ready();
     return selection();
   }
   function refresh() {
@@ -419,9 +485,19 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
   const observer = new ResizeObserver(redraw);
   observer.observe(svg);
   editor.on('selectionchange', selection);
-  editor.on('molchange', refresh);
+  function moleculeChanged() {
+    experimental.pause(true);
+    traces.reset();
+    refresh();
+  }
+  editor.on('molchange', moleculeChanged);
   setNucleus(initial);
   return {
+    ...traces.api,
+    loadExperimental: (peaks, options) => experimental.loadExperimental(peaks, options),
+    getComparison: experimental.getComparison,
+    clearExperimental: experimental.clearExperimental,
+    hasExperimental: () => experimental.hasExperimental() || traces.has(),
     getNucleus: () => nucleus,
     setNucleus,
     getSolvent: () => solvent,
@@ -430,8 +506,10 @@ export function mountNMR(host, editor, libraryBase, { nucleus: initial = '13C', 
     destroy() {
       dead = true;
       clearTimeout(timer);
-      editor.off('molchange', refresh);
+      editor.off('molchange', moleculeChanged);
+      experimental.pause(true);
       editor.off('selectionchange', selection);
+      traces.destroy();
       observer.disconnect();
       box.remove();
     },

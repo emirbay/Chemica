@@ -1,0 +1,14 @@
+Contains information from nmrshiftdb2 (www.nmrshiftdb.org), made available
+under the nmrshiftdb2 Database License in LICENSE-nmrshiftdb2.txt.
+Database rights remain with the contributors of nmrshiftdb2.
+
+1-Bromobutane in CDCl3, molecule 10005627.
+bromobutane-1h.jdx   spectrum 60007392
+bromobutane-13c.jdx  spectrum 60006529
+
+Each file contains the original processed real XYDATA channel with selected
+headers and a descriptive title. Other blocks, instrument settings and peak
+lists have been removed. These two files are also available in editable
+JCAMP-DX form beside this notice under the same license.
+https://nmrshiftdb.nmr.uni-koeln.de/portal
+https://svn.code.sf.net/p/nmrshiftdb2/code/trunk/snapshots/nmrshiftdb2datalicense.txt

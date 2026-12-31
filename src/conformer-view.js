@@ -45,6 +45,8 @@ export function createView(canvas, pick, hover) {
   const ctx = canvas.getContext('2d');
   let atoms, bonds, coordinates, basis, centered, scale, projected, frameId;
   let pixels, depth, ids, width, height, ratio;
+  let overlay, refPoints, centeredRef, background, largest;
+  let movingOn=true, referenceOn=true, offsets=false;
   let zoom = 1, space = false, hydrogen = true, selected = [], mode = 1;
   const visible = i => hydrogen || atoms[i].element !== 'H';
   const radius = i => {
@@ -52,15 +54,23 @@ export function createView(canvas, pick, hover) {
     return space ? r : atoms[i].element === 'H' ? 0.235 : 0.235*r;
   };
   function center() {
-    const included = coordinates.filter((_,i) => visible(i));
+    const included = (refPoints ?? coordinates).filter((_,i) => visible(i));
     if (!included.length) { centered = coordinates; scale = 1; return; }
     const mid = [0,1,2].map(k => included.reduce((sum,p) => sum+p[k], 0)/included.length);
     centered = coordinates.map(p => sub(p,mid));
-    scale = Math.max(...centered.map((p,i) => visible(i) ? Math.hypot(...p)+radius(i) : 0));
+    const extent = points => Math.max(...points.map((p,i)=>visible(i) ? Math.hypot(...p)+radius(i) : 0));
+    scale = extent(centered);
+    // Keep a fixed camera and scale while browsing fits, including symmetry
+    // permutations that change the order of reference atoms.
+    if (overlay) {
+      centeredRef = refPoints.map(p=>sub(p,mid));
+      scale = Math.max(scale,extent(centeredRef));
+      for (const row of overlay.fits) scale=Math.max(scale,extent(row.coordinates.map(p=>sub(p,mid))));
+    }
   }
   function reset() {
     if (!coordinates) return;
-    const heavy = coordinates.filter((_,i) => atoms[i].element !== 'H');
+    const heavy = (refPoints ?? coordinates).filter((_,i) => atoms[i].element !== 'H');
     basis = frame(heavy.length >= 3 ? heavy : coordinates);
     zoom = 1;
     center();
@@ -134,33 +144,92 @@ export function createView(canvas, pick, hover) {
     ids.fill(-1);
     pixels.data.fill(0);
     const k = zoom * Math.min(width-32*ratio,height-30*ratio) / (2*scale);
-    projected = centered.map((p,i) => [
+    const project = points => points.map((p,i) => [
       width/2 + dot(p,basis[0])*k, height/2 - dot(p,basis[1])*k, dot(p,basis[2])*k, radius(i)*k,
     ]);
-    if (!space) for (const {a,b,order,type} of bonds) {
-      if (!visible(a) || !visible(b)) continue;
-      const p = projected[a], q = projected[b];
-      const mid = p.map((v,i) => (v+q[i])/2);
-      for (let j = 0; j < order; j++) {
-        const off = (j-(order-1)*0.5)*k*0.20;
-        const r = k*(order === 1 ? 0.115 : 0.073);
-        if (type === 9 || type === 10) {
-          // A dashed connector distinguishes supplied dative and hydrogen bonds.
-          for (let j = 0; j < 6; j++) {
-            const along = t => p.map((x,l) => x+(q[l]-x)*t);
-            surface(along(j/6),along((j+.58)/6),k*.062,[65,134,154],-1);
+    const moving = project(centered), ref = overlay && project(centeredRef);
+    projected = overlay && !movingOn ? ref : moving;
+    function layer(points, uniform, thickness) {
+      const color = i => uniform ?? colors[atoms[i].element] ?? [41,154,165];
+      if (!space) for (const {a,b,order,type} of bonds) {
+        if (!visible(a) || !visible(b)) continue;
+        const p = points[a], q = points[b];
+        const mid = p.map((v,i) => (v+q[i])/2);
+        for (let j = 0; j < order; j++) {
+          const off = (j-(order-1)*0.5)*k*0.20;
+          const r = thickness*k*(order === 1 ? 0.115 : 0.073);
+          if (type === 9 || type === 10) {
+            // A dashed connector distinguishes supplied dative and hydrogen bonds.
+            for (let j = 0; j < 6; j++) {
+              const along = t => p.map((x,l) => x+(q[l]-x)*t);
+              surface(along(j/6),along((j+.58)/6),k*.062,[65,134,154],-1);
+            }
+            continue;
           }
-          continue;
+          const tint = i => color(i).map(v => v*0.72+53);
+          surface(p,mid,r,tint(a),-1,off);
+          surface(mid,q,r,tint(b),-1,off);
         }
-        const tint = i => (colors[atoms[i].element] ?? [41,154,165]).map(v => v*0.72+53);
-        surface(p,mid,r,tint(a),-1,off);
-        surface(mid,q,r,tint(b),-1,off);
+      }
+      points.forEach((p,i) => { if (visible(i)) surface(p,null,p[3]*thickness,color(i),i); });
+    }
+    if (!overlay) layer(moving,null,1);
+    else {
+      if (movingOn) layer(moving,[37,105,214],1);
+      if (referenceOn) {
+        if (movingOn) {
+          if (background?.length!==pixels.data.length) background=new Uint8ClampedArray(pixels.data.length);
+          background.set(pixels.data);
+          pixels.data.fill(0);
+          depth.fill(-Infinity);
+        }
+        layer(ref,[238,132,37],movingOn && !space ? .70 : 1);
+        if (movingOn) {
+          // Composite the depth-tested layers independently. Coincident bonds
+          // remain visible even when one structure sits behind the other.
+          const data=pixels.data;
+          for (let i=0;i<data.length;i+=4) {
+            if (!background[i+3]) continue;
+            const alpha=data[i+3] ? (space ? .47 : .79) : 0;
+            for (let j=i;j<i+3;j++) data[j]=background[j]+(data[j]-background[j])*alpha;
+            data[i+3]=255;
+          }
+        }
       }
     }
-    projected.forEach((p,i) => { if (visible(i)) surface(p,null,p[3],colors[atoms[i].element] ?? [41,154,165],i); });
     ctx.putImageData(pixels,0,0);
     ctx.save();
     ctx.scale(ratio,ratio);
+    if (overlay && movingOn && referenceOn && offsets) {
+      ctx.save();
+      ctx.beginPath();
+      moving.forEach((p,i)=>{
+        if (!visible(i)) return;
+        ctx.moveTo(p[0]/ratio,p[1]/ratio);
+        ctx.lineTo(ref[i][0]/ratio,ref[i][1]/ratio);
+      });
+      ctx.strokeStyle='#183852cc';
+      ctx.lineWidth=1.5;
+      ctx.setLineDash([3,3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Distinct rings identify both ends of a displacement, even when
+      // another atom occupies almost the same position in the other layer.
+      const ids=selected.length ? selected.filter(visible) : [largest];
+      for (const i of ids) {
+        for (const [point,color,pad] of [[moving[i],'#1b5fcf',5],[ref[i],'#c26006',2]]) {
+          ctx.beginPath();
+          ctx.arc(point[0]/ratio,point[1]/ratio,point[3]/ratio+pad,0,2*Math.PI);
+          ctx.strokeStyle='#ffffffdf';
+          ctx.lineWidth=3;
+          ctx.stroke();
+          ctx.strokeStyle=color;
+          ctx.lineWidth=1.7;
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
     const marked = selected.filter(visible);
     if (mode > 1 && marked.length > 1) {
       ctx.beginPath();
@@ -175,6 +244,7 @@ export function createView(canvas, pick, hover) {
       ctx.setLineDash([]);
     }
     marked.forEach((i,n) => {
+      if (overlay && movingOn && referenceOn && offsets && mode===1) return;
       const [x,y,,r] = projected[i].map(v => v/ratio);
       ctx.beginPath();
       ctx.arc(x,y,r+3,0,2*Math.PI);
@@ -251,10 +321,26 @@ export function createView(canvas, pick, hover) {
   const observer = new ResizeObserver(draw);
   observer.observe(canvas);
   return {
-    show(result, index) {
-      ({ atoms, bonds } = result);
-      coordinates = result.conformers[index].coordinates;
-      reset();
+    show(result,index,comparison,reference) {
+      const sameFrame = comparison && comparison===overlay;
+      overlay=comparison;
+      ({atoms,bonds}=result);
+      const fit=overlay?.fits[index];
+      coordinates=fit?.coordinates ?? result.conformers[index].coordinates;
+      refPoints=null;
+      if (fit) {
+        largest=fit.pairs.reduce((big,p)=>p.distance>big.distance?p:big).moving;
+        refPoints=coordinates.slice();
+        for (const pair of fit.pairs) refPoints[pair.moving]=reference.conformers[0].coordinates[pair.reference];
+      }
+      if (sameFrame) { center(); draw(); }
+      else reset();
+    },
+    layers(moving,reference,lines) {
+      movingOn=moving;
+      referenceOn=reference;
+      offsets=lines;
+      draw();
     },
     style(fill, showH) {
       space = fill;

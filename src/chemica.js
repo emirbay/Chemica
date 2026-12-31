@@ -8,9 +8,13 @@
  * The Marvin JS global names (ChemaxonMarvinJs, MarvinJSUtil) are provided as
  * aliases so existing pages keep working, unless the real ones are present.
  */
-import { mount3D } from './conformer-panel.js';
+import { mount3D as mount3DPanel } from './conformer-panel.js';
 import { read3D } from './conformer-import.js';
-export { mount3D, read3D };
+export { read3D };
+import { compareNMR } from './nmr-comparison.js';
+import { readNMR } from './nmr-jcamp.js';
+import { pickNMRPeaks, integrateNMR } from './nmr-trace.js';
+export { compareNMR, readNMR, pickNMRPeaks, integrateNMR };
 import { mountNMR as mountNMRPanel } from './nmr-panel.js';
 import { mountIonization } from './ion-panel.js';
 export { mountIonization };
@@ -32,6 +36,42 @@ const BASE = own
   : null;
 const HOW = 'Pass the address of the folder that holds the contents of "dist", for example createEditor(element, "/chemica/") or <chemica-editor base="/chemica/">.';
 const TIMEOUT = 60000;
+
+export function mount3D(host, editor, options) {
+  return mount3DPanel(host, editor, options, align3D);
+}
+
+// Use a separate worker so a symmetry search cannot block drawing, and
+// comparisons of supplied coordinates never load the force field tables.
+export async function align3D(moving, reference, { base = BASE, signal } = {}) {
+  const one = value => {
+    if (typeof value !== 'string') return value;
+    const records = read3D(value);
+    if (records.length !== 1) throw new Error('Use read3D to select one record from each file.');
+    return records[0];
+  };
+  const data = { action:'align', moving:one(moving), reference:one(reference) };
+  if (signal?.aborted) throw new DOMException('Comparison canceled.', 'AbortError');
+  const root = new URL(base || './',document.baseURI);
+  if (!root.pathname.endsWith('/')) root.pathname += '/';
+  return new Promise((resolve,reject)=>{
+    const worker = new Worker(new URL('conformers/worker.js',root), {type:'module'});
+    const timer = setTimeout(()=>stop(new Error('Alignment timed out. Choose a smaller molecule.')),30000);
+    const abort = () => stop(new DOMException('Comparison canceled.', 'AbortError'));
+    function stop(error,result) {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort',abort);
+      worker.terminate();
+      if (error) reject(error);
+      else resolve(result);
+    }
+    signal?.addEventListener('abort',abort,{once:true});
+    worker.onmessage = ({data}) => stop(data.error ? new Error(data.error) : null,data.result);
+    worker.onerror = () => stop(new Error('Cannot start alignment. Check that conformers/worker.js is served with the library.'));
+    try { worker.postMessage(data); }
+    catch (error) { stop(error); }
+  });
+}
 
 export function mountNMR(host, editor, options) {
   return mountNMRPanel(host, editor, BASE, options);
@@ -283,7 +323,7 @@ if (typeof HTMLElement !== 'undefined' && !customElements.get('chemica-editor'))
 }
 
 /* global CHEMICA_VERSION */
-const api = { createEditor, getEditor, getPackage, mountIonization, mountNMR, mount3D, read3D, version: CHEMICA_VERSION };
+const api = { createEditor, getEditor, getPackage, mountIonization, mountNMR, compareNMR, readNMR, pickNMRPeaks, integrateNMR, mount3D, read3D, align3D, version: CHEMICA_VERSION };
 if (typeof window !== 'undefined') {
   window.Chemica = api;
   window.ChemaxonMarvinJs ??= { createEditor };

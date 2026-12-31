@@ -1,3 +1,4 @@
+import { compareStyles, compareTemplate, layersTemplate, createComparison } from './conformer-compare-panel.js';
 import { read3D, fileLimit } from './conformer-import.js';
 import { createView, measure } from './conformer-view.js';
 
@@ -65,6 +66,9 @@ details{font-size:12px;color:var(--low)}
 details p{margin:7px 0 0}
 summary{cursor:pointer;color:var(--blue);font-size:13px}
 @container(max-width:370px){#toolbar{padding:9px 9px 0}#mode button{padding:4px 7px}#body,#measurements{padding:11px}#actions button{font-size:12px;padding:5px}#controls{right:6px}#list button{grid-template-columns:22px 1fr 90px;gap:4px}}
+${compareStyles}
+#layers{padding:9px 14px 0}
+#layers:not([hidden])~#controls{top:86px}
 </style>
 <div class="row" id="source">
   <b id="origin">From drawing</b>
@@ -76,11 +80,13 @@ summary{cursor:pointer;color:var(--blue);font-size:13px}
 <div id="pending" role="status"><p id="message"></p><button id="retry" hidden>Try again</button> <button id="smaller" hidden>Try 5 candidates</button></div>
 <div id="content" hidden>
   <div id="parts" hidden><select id="part" aria-label="Fragment or file record"></select></div>
+  ${compareTemplate}
   <div id="scene">
     <div class="row" id="toolbar">
       <select id="style" aria-label="Display style"><option value="ball">Ball and stick</option><option value="space">Space filling</option></select>
       <label><input type="checkbox" id="hydrogens" checked>Hydrogens</label>
     </div>
+    ${layersTemplate}
     <canvas tabindex="0" role="img" aria-label="3D molecule. Arrow keys rotate, plus and minus zoom, Home resets the view."></canvas>
     <div id="controls">
       <button id="in" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></button>
@@ -98,13 +104,15 @@ summary{cursor:pointer;color:var(--blue);font-size:13px}
   <div id="body">
     <div class="row"><h2 id="heading">Conformers</h2>
       <label id="sample">Sample up to <select id="limit" aria-label="Maximum candidates"></select></label></div>
-    <div class="row" id="calc"><span id="count"></span><select id="rank" aria-label="Conformer order" aria-describedby="rankNote"><option value="ml">ML + diversity</option><option value="diverse">Diverse first</option><option value="energy">Lowest energy first</option></select></div>
+    <div class="row" id="calc"><span id="count"></span><select id="rank" aria-label="Conformer order" aria-describedby="rankNote"><option value="ml">ML + diversity</option><option value="diverse">Diverse first</option><option value="energy">Lowest energy first</option><option value="rmsd" hidden disabled>Closest to reference</option></select></div>
     <p id="rankNote"></p>
     <div id="list" role="group" aria-label="Conformers with relative energies"></div>
     <p id="scale"><span>Number · Energy rank</span><span>Bars · Relative MMFF94 energy</span></p>
     <p id="warning" hidden></p>
     <div class="row" id="actions"><button id="mol">Current MOL</button><button id="sdf">All as SDF</button></div>
+    <div class="row" id="comparisonFiles" hidden><button id="csv">RMSD CSV</button><button id="overlaySdf">Overlay SDF</button></div>
     <details><summary>How to read the 3D model</summary>
+    <p id="fitHelp" hidden>RMSD measures the average separation of corresponding heavy atoms after the best rigid fit, using the root mean square. No reflection or stretching is allowed. The reference can be experimental or computed. Offsets connect matched atoms. Hydrogens are hidden during comparison. The closest shape uses the reference, while the prediction was made without it. Current MOL and All as SDF keep the original coordinates. Overlay SDF saves the fitted prediction followed by the reference.</p>
     <p id="method">Each row is an optimized shape of the same molecule. Zero marks the lowest energy found in this sample. Longer bars mean higher energy. Sampling can miss other shapes. The energies do not predict populations in solution.</p>
     <p>Distances use ångströms. Pick the vertex second for an angle. Added hydrogens are numbered within the 3D model only. Hiding them does not change exports.</p>
     <p id="how">OpenChemLib generates coordinates from the drawing with explicit hydrogens and optimizes them locally with MMFF94. Structures closer than 0.30 Å after heavy-atom alignment share one row. Auto samples up to 10, 20, 32 or 50 candidates depending on flexibility and size. ML + diversity uses XGBoost trained on organic crystal structures to suggest a first shape and then show different alternatives. The ranking is a guide. The first shape may differ from a measured crystal or a shape in solution. Diverse first uses energy and shape alone. You can also sort by energy.</p></details>
@@ -125,15 +133,15 @@ export function exportSdf(result) {
   }).join('');
 }
 
-function download(data, extension) {
+function download(data, extension, name = 'chemica-3d') {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([data], { type: 'chemical/x-mdl-' + (extension === 'mol' ? 'molfile' : 'sdfile') }));
-  link.download = 'chemica-3d.' + extension;
+  link.href = URL.createObjectURL(new Blob([data], { type: extension === 'csv' ? 'text/csv' : 'chemical/x-mdl-' + (extension === 'mol' ? 'molfile' : 'sdfile') }));
+  link.download = name+'.'+extension;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export function mount3D(host, editor, options = {}) {
+export function mount3D(host, editor, options = {}, align) {
   const box = document.createElement('div');
   const root = box.attachShadow({ mode: 'open' });
   root.innerHTML = template;
@@ -146,7 +154,10 @@ export function mount3D(host, editor, options = {}) {
   let records, overview, fileVersion = 0;
   const canvas = root.querySelector('canvas');
   const view = createView(canvas, pick, hover);
-  const showH = () => get('hydrogens').checked;
+  const { referenceExample, base, ...generationOptions } = options;
+  const overlay = createComparison(get,align,{referenceExample,base},i=>display(result,i),choose,
+    (moving,reference,lines)=>view.layers(moving,reference,lines),download);
+  const showH = () => !overlay.result && get('hydrogens').checked;
   const visible = i => showH() || result.atoms[i].element !== 'H';
   const modes = Array.from(get('mode').children);
   const atomLabel = i => {
@@ -154,8 +165,19 @@ export function mount3D(host, editor, options = {}) {
     return (isotope || '') + element + (!isotope && massDifference ? ' (mass '+(massDifference > 0 ? '+' : '')+massDifference+')' : '') + (charge ? (charge > 0 ? '+' : '−') + (Math.abs(charge) === 1 ? '' : Math.abs(charge)) : '')
       + (fileId ? ' · file '+fileId : editorId ? ' ' + editorId : ' · added ' + (i+1));
   };
+  function matchedLabel(i) {
+    const pair=overlay.result?.fits[index].pairs.find(p=>p.moving===i);
+    if (!pair) return atomLabel(i);
+    return atomLabel(i)+' ↔ Reference '+overlay.reference.atoms[pair.reference].fileId+' · '+pair.distance.toFixed(3)+' Å apart';
+  }
   function hover(i) {
-    get('hint').textContent = result?.atoms[i] ? atomLabel(i) : 'Drag to rotate · Scroll or pinch to zoom';
+    let hint='Drag to rotate · Scroll or pinch to zoom';
+    if (overlay.result && result) {
+      const pairs=overlay.result.fits[index].pairs;
+      const max=pairs.reduce((best,p)=>p.distance>best.distance ? p : best);
+      hint='Largest offset · '+matchedLabel(max.moving);
+    }
+    get('hint').textContent=result?.atoms[i] ? matchedLabel(i) : hint;
   }
   function mark() {
     if (!result) return;
@@ -163,12 +185,18 @@ export function mount3D(host, editor, options = {}) {
     get('clear').disabled = !chosen.length;
     const reading = get('reading');
     reading.removeAttribute('data-value');
-    const text = chosen.map(atomLabel).join(' – ');
+    const text = chosen.length===1 && mode===1 ? matchedLabel(chosen[0]) : chosen.map(atomLabel).join(' – ');
     if (mode > 1 && new Set(chosen.map(i => result.atoms[i].fragment)).size > 1) {
       reading.textContent = 'Choose atoms in one fragment. Their relative placement across fragments is arbitrary.';
     } else if (mode > 1 && chosen.length === mode) {
       const value = measure(chosen.map(i => result.conformers[index].coordinates[i]));
       reading.textContent = text + ' · ' + (mode === 2 ? value.toFixed(3) + ' Å' : value.toFixed(1) + '°');
+      if (overlay.result) {
+        const {pairs}=overlay.result.fits[index];
+        const ref=measure(chosen.map(i=>overlay.reference.conformers[0].coordinates[pairs.find(p=>p.moving===i).reference]));
+        const fmt=v=>mode===2 ? v.toFixed(3)+' Å' : v.toFixed(1)+'°';
+        reading.textContent=(result.source==='file'?'Model ':'Prediction ')+fmt(value)+' · Reference '+fmt(ref);
+      }
       reading.dataset.value = value;
     } else {
       const next = mode === 1 ? 'Select an atom' : mode === 2 ? ['Pick two atoms','Pick a second atom'][chosen.length]
@@ -209,11 +237,14 @@ export function mount3D(host, editor, options = {}) {
     if (!result?.conformers[i]) return;
     index = i;
     for (const el of get('list').children) el.setAttribute('aria-pressed', String(Number(el.dataset.index) === i));
-    view.show(result, i);
+    overlay.update(i);
+    view.show(result,i,overlay.result,overlay.reference);
     hover(-1);
     mark();
   }
-  function display(data) {
+  function display(data,initial) {
+    if (result!==data) overlay.reset(data);
+    const comparison=overlay.result;
     selectionVersion++;
     result = data;
     chosen = [];
@@ -236,16 +267,21 @@ export function mount3D(host, editor, options = {}) {
         result.atoms.length+' atoms · Illustrative positions';
     const max = rows.at(-1).relativeEnergy;
     const rank = get('rank');
+    rank.options[3].disabled = rank.options[3].hidden = !comparison;
+    if (!comparison && preferredOrder==='rmsd') preferredOrder='ml';
     rank.options[0].disabled = !result.mlOrder;
     rank.value = preferredOrder === 'ml' && !result.mlOrder ? 'diverse' : preferredOrder;
     rank.disabled = rows.length < 2;
-    const order = !energy ? [] : rank.value === 'ml' ? result.mlOrder :
+    const order = !energy ? [] : rank.value === 'rmsd' ? comparison.byRmsd : rank.value === 'ml' ? result.mlOrder :
       rank.value === 'diverse' && result.diverseOrder ? result.diverseOrder : [...rows.keys()];
     get('limit').options[0].textContent = energy && !limit && result.maxConformers ? 'Auto · '+result.maxConformers : 'Auto';
     get('rankNote').textContent = rows.length < 2 ? 'Only one shape was retained.' :
+      rank.value === 'rmsd' ? 'Sorted by heavy-atom RMSD to the loaded reference.' :
       rank.value === 'ml' ? 'XGBoost uses energy, shape and crystal torsion data to suggest a first shape.' :
       rank.value === 'energy' ? 'Lowest to highest energy in this sample.' :
       result.rankingReason || 'The first shape balances energy and geometry. Later rows show distinct alternatives.';
+    get('list').toggleAttribute('data-fit',Boolean(comparison));
+    get('scale').lastElementChild.textContent=comparison ? 'Energy · RMSD (Å)' : 'Bars · Relative MMFF94 energy';
     get('list').replaceChildren(...order.map(i => {
       const { relativeEnergy } = rows[i];
       const button = document.createElement('button');
@@ -261,12 +297,19 @@ export function mount3D(host, editor, options = {}) {
       button.setAttribute('aria-label','Conformer ' + (i+1) + ', ' + text);
       button.title = 'MMFF94 energy ' + rows[i].energy.toFixed(4) + ' kcal/mol';
       button.append(number,track,text);
+      if (comparison) {
+        const score=document.createElement('span');
+        score.className='score'+(comparison.bestIndex===i?' closest':'');
+        score.textContent=comparison.fits[i].rmsd.toFixed(3)+' Å';
+        button.setAttribute('aria-label',button.getAttribute('aria-label')+', RMSD '+score.textContent);
+        button.append(score);
+      }
       button.onclick = () => choose(i);
       return button;
     }));
     get('list').scrollTop = 0;
     style();
-    choose(order[0] ?? 0);
+    choose(initial ?? order[0] ?? 0);
     if (!file) selection();
   }
   function showDrawing(data) {
@@ -318,6 +361,7 @@ export function mount3D(host, editor, options = {}) {
   };
   get('back').onclick = refresh;
   function pending(text, retry = false) {
+    overlay.reset(null);
     result = null;
     chosen = [];
     get('message').textContent = text;
@@ -331,7 +375,7 @@ export function mount3D(host, editor, options = {}) {
     const turn = revision;
     running = true;
     try {
-      const data = await editor.generateConformers({ ...options, maxConformers: limit });
+      const data = await editor.generateConformers({ ...generationOptions, maxConformers: limit });
       if (dead || turn !== revision) return;
       if (data) showDrawing(data);
       else pending('Draw or import a molecule to see its 3D structure.');
@@ -384,13 +428,15 @@ export function mount3D(host, editor, options = {}) {
   editor.on('selectionchange',selection);
   refresh();
   return {
-    refresh, load3D, getIndex: () => result ? index : null, setIndex: choose,
+    refresh, load3D, compare3D:overlay.load, clearComparison:overlay.remove,
+    getComparison:()=>overlay.result, getIndex: () => result ? index : null, setIndex: choose,
     destroy() {
       if (dead) return;
       dead = true;
       clearTimeout(timer);
       editor.off('molchange',changed);
       editor.off('selectionchange',selection);
+      overlay.reset(null);
       view.destroy();
       records = overview = result = null;
       box.remove();

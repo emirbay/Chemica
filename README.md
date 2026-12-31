@@ -5,9 +5,29 @@ Chemica is a browser-based chemical structure editor designed for seamless integ
 Built on Ketcher and Indigo WebAssembly, Chemica performs chemistry operations directly in the browser without requiring external chemistry services. It provides a JavaScript API compatible with common Marvin JS workflows and dedicated Oracle APEX plug-ins.
 The drawing engine is [Ketcher](https://github.com/epam/ketcher) with Indigo (Apache 2.0).
 
+## New in 0.11.2 · Measured NMR spectra
+
+Choose **1-Bromobutane** in the [demo](demo/index.html#nmr) and select **Load measured spectrum**. Switch between **¹H** and **¹³C** to try either experimental trace. Open a processed 1D JCAMP-DX file, review detected peaks, drag to integrate a region and compare selected centres to the predicted positions. Each file is processed locally in the browser.
+
+The [NMR guide](NMR.md#open-a-measured-spectrum) includes a worked example and the JavaScript API. The [validation report](test/nmr-0.11.2.md) covers 232 distinct measured traces, including missed lines, additional detections and a check of 136 integration regions.
+
+## Overlapping NMR peaks
+
+Choose **¹H overlap** or **¹³C overlap** in the [demo](demo/index.html#nmr). Open **Compare experimental shifts** and select **Use measured shifts**. Switch between **Adaptive** and **Distance only** to see which assignments changed. Both keep manual corrections and the same number of matched peaks.
+
+On [the same experimental panels](test/nmr-0.11.1.md), Adaptive yielded 323 more compatible ¹³C assignments across 5,000 molecules. The ¹H gain was small and uncertain. See the [matching controls and examples](NMR.md#review-overlapping-peaks).
+
+## Experimental NMR comparison
+
+Open the [NMR tab](demo/index.html#nmr), choose **Ethyl acetate** and expand **Compare experimental shifts**. Try **Use CDCl₃ example** for ¹³C and ¹H, or import your own measured peak centres from CSV, TXT or the clipboard. Select a peak to find its atoms. Correct competing assignments and export a report with per-peak differences, MAE and RMSE.
+
+Web apps can call `Chemica.compareNMR(prediction, measuredShifts)` directly. See [examples and input format](NMR.md#compare-experimental-shifts) and the [experimental validation](test/nmr-0.11.0.md) for the limits of automatic matching.
+
 ## 3D structure and conformers
 
-Open the [3D tab](demo/index.html#3d) in **Chemica 0.10.2**. Choose **Octane** to try the local ML ranker, or **Butane** to compare three optimized shapes. Pick two atoms for a distance, or three for an angle with the vertex second. Rotate, zoom, switch between ball and stick and space filling, or export the current MOL or all retained conformers as SDF.
+Open the [3D tab](demo/index.html#3d) in the demo. Choose **Aspirin**, then **Aspirin crystal** to overlay the prediction on measured coordinates. Blue shows the prediction and orange shows the reference. Switch between **Suggested** and **Closest** to see which atoms moved. For your own comparison, load a 3D MOL or SDF with **Reference file**. See the [alignment guide](3D.md#compare-a-prediction-with-a-crystal) and [validation against independent calculations](test/conformers-0.10.3.md).
+
+Choose **Octane** to try the local ML ranker, or **Butane** to compare three optimized shapes. Pick two atoms for a distance, or three for an angle with the vertex second. Rotate, zoom, switch between ball and stick and space filling, or export the current MOL or all retained conformers as SDF.
 
 Choose **Sodium acetate** to inspect separate components. The space between them is arbitrary. For measured metal complexes use **Open 3D file** with a Cartesian MOL or SDF, such as the [gadolinium example](test/fixtures/gd-2010799.mol). Chemica reads those positions directly and leaves the drawing unchanged. The generator cannot predict metal coordination.
 
@@ -30,7 +50,7 @@ Use **Calculated Values** → **Ionization & pKa** in the editor or open [the Io
 
 ## ¹H and ¹³C NMR
 
-Open the [NMR tab](demo/index.html#nmr) beside Ionization & pKa. Choose **Ethanol** and switch to **¹H Proton**. The two predicted carbon-bound shifts account for 3H and 2H. The OH proton appears separately as exchangeable. Select a peak or assignment to locate its atoms. The reported counts come from the drawing. The spectrum omits splitting and measured intensities.
+Open the [NMR tab](demo/index.html#nmr) beside Ionization & pKa. Choose **Ethanol** and switch to **¹H Proton**. The two predicted carbon-bound shifts account for 3H and 2H. The OH proton appears separately as exchangeable. Select a peak or assignment to locate its atoms. The reported counts come from the drawing. The predicted sticks omit splitting and measured intensities.
 
 [Version 0.9.2](CHANGELOG.md) distinguishes alcohol, ether and ester environments in the ¹H fallback and adds a correction for aromatic protons. Try `OCCO` to see two equivalent OH sites share a 2H row. Selecting a solvent shows where the estimate uses pooled data. The [validation report](test/proton-0.9.2.md) gives mean absolute errors of 0.243 ppm on 86 molecules and 0.187 ppm on 300 additional molecules. The 3,950 training structures and both test panels come from the same archive.
 
@@ -285,6 +305,8 @@ npm run test:proton-experimental          # original 86 structures with ¹H assi
 npm run test:proton-experimental -- --fresh     # 300 additional structures
 npm run test:proton-experimental -- --solvents  # use eligible reported solvents
 npm run test:nmr                          # ¹³C HOSE and ridge models, browser panel
+npm run test:nmr-comparison               # peak list import, matching, correction and browser tests
+npm run test:nmr-comparison-validation    # 386 proton and 5,000 carbon structures
 npm run test:nmr-benchmark                # 29 reference shifts and a survey of 40 drawings
 npm run test:nmr-ions                     # 221 withheld net ions
 npm run test:nmr-experimental             # 5,000 withheld structures with assigned shifts

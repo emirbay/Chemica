@@ -50,6 +50,7 @@ function record(text) {
       const code = integer(line.slice(36,39).trim() || 0);
       if (code < 0 || code > 7) throw new Error('Invalid atom charge.');
       atom(i+1,line.slice(31,34).trim(),[line.slice(0,10),line.slice(10,20),line.slice(20,30)],code ? 4-code : 0,0);
+      if (code===4) atoms[i].radical = 2;
       const difference = integer(line.slice(34,36).trim() || 0);
       if (difference) atoms[i].massDifference = difference;
     }
@@ -57,13 +58,13 @@ function record(text) {
       bond(integer(line.slice(0,3)),integer(line.slice(3,6)),integer(line.slice(6,9)));
     }
     for (const line of lines.slice(4+n+m,end)) {
-      if (!/^M  (CHG|ISO)\s/.test(line)) continue;
+      if (!/^M  (CHG|ISO|RAD)\s/.test(line)) continue;
       const [,tag,count,...fields] = line.trim().split(/\s+/);
       if (2*integer(count) !== fields.length) throw new Error('Invalid atom properties.');
       for (let k = 0; k < fields.length; k += 2) {
         const a = atoms[integer(fields[k])-1];
         if (!a) throw new Error('Unknown atom number in 3D file.');
-        a[tag === 'CHG' ? 'charge' : 'isotope'] = integer(fields[k+1]);
+        a[tag === 'CHG' ? 'charge' : tag === 'RAD' ? 'radical' : 'isotope'] = integer(fields[k+1]);
       }
     }
   } else {
@@ -80,6 +81,7 @@ function record(text) {
     for (const [id,s,x,y,z,map,...props] of section('ATOM',n)) {
       const prop = key => integer(props.find(v => v.startsWith(key+'='))?.split('=')[1] ?? 0);
       atom(integer(id),s,[x,y,z],prop('CHG'),prop('MASS'));
+      if (prop('RAD')) atoms.at(-1).radical = prop('RAD');
     }
     for (const [,type,i,j] of section('BOND',m)) bond(integer(i),integer(j),integer(type));
   }

@@ -161,13 +161,24 @@ with sync_playwright() as pw:
     print('Published shifts · Gottlieb et al. 1997, Table 2, CDCl3\n')
     print(f"{'compound':16s} {'predicted':>34s}   {'worst':>6s}  ratings")
     errors = []
+    suggested = []
     for name, smiles, reference in PUBLISHED:
-        signals = predict(name, smiles, reference)['signals']
+        result = predict(name, smiles, reference)
+        signals = result['signals']
         if {tuple(s['atoms']) for s in signals} != reference.keys():
             problems.append(f'{name}: predicted groups differ from published assignments')
             continue
         gaps = [abs(s['ppm'] - reference[tuple(s['atoms'])]) for s in signals]
         errors += gaps
+        # Hide atom labels from the matcher, then score using the published assignments.
+        comparison = page.evaluate('([result, peaks]) => Chemica.compareNMR(result, peaks)',
+                                   [result, sorted(reference.values(), reverse=True)])
+        for row, pair in zip(rows[-len(signals):], comparison['rows']):
+            assert row['atoms'] == ' '.join(map(str, pair['atoms']))
+            row.update(automatic_ppm=pair['observed'], compatible=pair['observed'] == row['experimental_ppm'],
+                       review=pair['ambiguous'])
+            if pair['observed'] is not None:
+                suggested.append(row)
         ratings = ''.join(s['confidence'][0].upper() for s in signals)
         shifts = ', '.join(f'{s["ppm"]:.1f}' for s in signals)
         print(f'{name:16s} {shifts:>34s}   {max(gaps):6.2f}  {ratings}')
@@ -177,6 +188,10 @@ with sync_playwright() as pw:
           f'median {statistics.median(errors):.2f} · worst {max(errors):.2f} · '
           f'above 2 ppm: {sum(1 for x in errors if x > 2)}')
 
+    if len(suggested) != 29 or not all(r['compatible'] for r in suggested):
+        problems.append('Published carbon peak assignments changed')
+    print('Automatic', len(suggested), 'compatible', sum(r['compatible'] for r in suggested),
+          'review', sum(r['review'] for r in suggested))
     print('\n\nSurvey of 40 molecules · no reference shifts, distribution only\n')
     print(f"{'compound':24s} {'C':>3s} {'matched':>8s} {'whole':>6s}  levels 5/4/3/2   ratings H/M/L")
     ratings, spreads, levels_all, whole, carbons, matched = {}, {}, {}, 0, 0, 0

@@ -140,6 +140,7 @@ const LABELS = [['formula', 'Molecular formula'], ['molecularWeight', 'Molecular
   ['hBondDonors', 'H-bond donors'], ['hBondAcceptors', 'H-bond acceptors'], ['rotatableBonds', 'Rotatable bonds'], ['logP', 'logP'], ['tpsa', 'TPSA', ' Å²'],
   ['molarRefractivity', 'Molar refractivity'], ['heavyAtoms', 'Heavy atoms'], ['rings', 'Rings'], ['aromaticRings', 'Aromatic rings'], ['fractionCsp3', 'Fraction sp³ carbon']];
 const EXAMPLES = [['Aspirin', 'CC(=O)Oc1ccccc1C(=O)O'], ['Acetone', 'CC(=O)C'], ['Ethanol', 'CCO'], ['Benzene', 'c1ccccc1'], ['L-Lactic acid', 'C[C@H](O)C(=O)O'], ['Sodium acetate', 'CC(=O)[O-].[Na+]'], ['Esterification', 'CC(=O)O.OCC>[H+]>CC(=O)OCC.O'],
+  ['Ethyl acetate', 'CCOC(=O)C'], ['1-Bromobutane', 'CCCCBr'], ['¹H overlap', 'ClCc1ccc2cccc-2cc1'], ['¹³C overlap', 'O=C(C(=O)c1cccs1)c1cccs1'],
   ['Butane', 'CCCC'], ['Octane', 'CCCCCCCC'], ['Pyridine', 'c1ccncc1'], ['Glycine', 'NCC(=O)O'], ['Histidine', 'N[C@@H](Cc1cnc[nH]1)C(=O)O'], ['Ibuprofen', 'CC(C)Cc1ccc(C(C)C(=O)O)cc1'], ['Carbon with five bonds (error)', '\n  Chemica\n\n  6  5  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0\n    1.4330    0.4433    0.0000 C   0  0\n    0.0212    1.4998    0.0000 C   0  0\n   -1.4199    0.4837    0.0000 C   0  0\n   -0.8988   -1.2009    0.0000 C   0  0\n    0.8644   -1.2259    0.0000 C   0  0\n  1  2  1  0\n  1  3  1  0\n  1  4  1  0\n  1  5  1  0\n  1  6  1  0\nM  END\n', 'mol']];
 function message(text = '', ok = true) {
   id('report').textContent = text;
@@ -214,10 +215,49 @@ async function start() {
       }) : []));
     },
     ionization() { panel.refresh(); },
-    '3d'() { viewer ??= Chemica.mount3D(id('panel-3d'), editor); },
+    '3d'() { viewer ??= Chemica.mount3D(id('panel-3d'), editor, {
+      referenceExample: {
+        label:'Aspirin crystal',
+        applies(model) {
+          const heavy = model.atoms.map(a=>a.element).filter(e=>e!=='H').sort().join('');
+          return model.source==='generated' && heavy==='CCCCCCCCCOOOO';
+        },
+        async load() {
+          const response = await fetch('./aspirin-1515581.sdf');
+          if (!response.ok) throw Error('Cannot open the aspirin reference file.');
+          return response.text();
+        },
+      },
+    }); },
     nmr() {
       // The mounted panel follows molchange itself and loads its data on demand.
-      nmr ??= Chemica.mountNMR(id('panel-nmr'), editor, { nucleus, solvent });
+      nmr ??= Chemica.mountNMR(id('panel-nmr'), editor, { nucleus, solvent,
+        async spectrumExample(isotope) {
+          if (!['CCCCBr','BrCCCC'].includes(await editor.exportStructure('smiles'))) return;
+          const id = isotope === '1H' ? '60007392' : '60006529';
+          return { source:'nmrshiftdb2 · ' + id, url:'https://nmrshiftdb.nmr.uni-koeln.de/portal',
+            async load() {
+              const response = await fetch('./spectra/bromobutane-' + isotope.toLowerCase() + '.jdx');
+              if (!response.ok) throw new Error('Example file unavailable.');
+              return response.text();
+            }
+          };
+        },
+        async experimentalExample(isotope) {
+          const smiles = await editor.exportStructure('smiles');
+          const proton = isotope === '1H';
+          const record = (id, peaks) => ({ label:'Use measured shifts', peaks,
+            source:'nmrshiftdb2 · ' + id, url:'https://nmrshiftdb.nmr.uni-koeln.de/portal' });
+          if (proton && smiles === 'ClCc1ccc2-c(ccc2)cc1') return record('20170614',[8.17,7.85,7.32,7.04,4.52]);
+          if (!proton && smiles === 'O=C(c1sccc1)C(c1sccc1)=O') return record('21111',[182.4,138.6,137.5,137.3,128.7]);
+          let peaks;
+          if (['CCOC(=O)C','CCOC(C)=O','CC(=O)OCC','CC(OCC)=O'].includes(smiles)) {
+            peaks = proton ? [4.12,2.05,1.26] : [171.36,60.49,21.04,14.19];
+          } else if (['CC(=O)C','CC(C)=O'].includes(smiles)) peaks = proton ? [2.17] : [207.07,30.92];
+          else if (['c1ccccc1','C1=CC=CC=C1'].includes(smiles)) peaks = proton ? [7.36] : [128.37];
+          if (peaks) return { label: 'Use CDCl₃ example', peaks, url: 'https://doi.org/10.1021/jo971176v' };
+        },
+      });
     },
   };
   async function update() {
@@ -241,7 +281,7 @@ async function start() {
       viewer.destroy();
       viewer = null;
     }
-    if (active !== 'nmr' && nmr) {
+    if (active !== 'nmr' && nmr && !nmr.hasExperimental()) {
       nucleus = nmr.getNucleus();
       solvent = nmr.getSolvent();
       nmr.destroy();
@@ -259,7 +299,18 @@ async function start() {
   window.onhashchange = () => show(location.hash.slice(1));
 
   let wait;
-  await editor.on('molchange', () => { typed = false; clearTimeout(wait); wait = setTimeout(update, 150); });
+  await editor.on('molchange', () => {
+    // Preserve comparisons across tab changes only while the drawing is unchanged.
+    if (active !== 'nmr' && nmr) {
+      nucleus = nmr.getNucleus();
+      solvent = nmr.getSolvent();
+      nmr.destroy();
+      nmr = null;
+    }
+    typed = false;
+    clearTimeout(wait);
+    wait = setTimeout(update, 150);
+  });
   async function load(text, format = 'smiles') {
     try {
       message();
@@ -269,7 +320,22 @@ async function start() {
       await update();
     } catch (err) { message(err.message, false); }
   }
-  id('examples').onchange = async (e) => { const [, text, format] = EXAMPLES[e.target.value] || []; e.target.value = ''; if (text) await load(text, format); };
+  id('examples').onchange = async (e) => {
+    const [label, text, format] = EXAMPLES[e.target.value] || [];
+    e.target.value = '';
+    if (!text) return;
+    await load(text, format);
+    if (label === '1-Bromobutane') {
+      if (active !== 'nmr') show('nmr');
+      await views.nmr();
+      nmr.setSpectrumView('experimental');
+    }
+    if (label === '¹H overlap' || label === '¹³C overlap') {
+      if (active !== 'nmr') show('nmr');
+      await views.nmr();
+      nmr.setNucleus(label === '¹H overlap' ? '1H' : '13C');
+    }
+  };
   id('clear').onclick = async () => { await editor.clear(); id('input').value = ''; typed = false; message(); update(); };
   id('load').onsubmit = (e) => { e.preventDefault(); const s = id('input').value.trim(); if (s) load(s); };
   id('text').oninput = () => { typed = true; };

@@ -11,7 +11,7 @@ jobs:
   test:
     name: Editor, APEX, ionization, NMR and 3D
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v6
         with:
@@ -59,6 +59,13 @@ jobs:
         run: |
           npm run test:nmr-ions
           npm run test:nmr-experimental
+      - name: Experimental ¹H and ¹³C peak comparison
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 8
+        run: |
+          npm run test:nmr-comparison
+          npm run test:nmr-spectrum
+          npm run test:nmr-comparison-validation
       - name: Ionization and pKa
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 5

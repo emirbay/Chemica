@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright
 from rdkit import Chem
 from rdkit.Chem import rdMolTransforms, rdMolAlign
 from server import serve
+from overlay import overlay
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = next((Path(arg) for arg in sys.argv[1:] if not arg.startswith('--')), None)
@@ -429,6 +430,7 @@ def main():
             page.evaluate('stubPanel.destroy()')
             requests.clear()
             viewer(page, url, requests)
+            overlay(page,url,OUT)
             assert not errors, errors
             browser.close()
     finally:

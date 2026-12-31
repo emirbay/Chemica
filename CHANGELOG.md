@@ -1,5 +1,31 @@
 # Chemica release notes
 
+## 0.11.2 · Processed ¹H and ¹³C NMR spectra
+
+- Choose **1-Bromobutane** and **Load measured spectrum** in the demo, or open a processed 1D JCAMP-DX file in **NMR → Experimental**. Zoom, filter detected lines, review possible solvent peaks and measure relative areas. Compare selected centres with the predicted sticks and correct assignments on the drawing.
+- Export selected peaks and integration regions as CSV. The original peak-list workflow remains available. Embedders can use `readNMR`, `pickNMRPeaks` and `integrateNMR` directly. See the [guide](NMR.md#open-a-measured-spectrum).
+- On [archived measurements](test/nmr-0.11.2.md), default detection recovered 84.57% of assigned ¹H positions and 96.78% of assigned ¹³C positions. Individual proton line recovery was 39.46%. Review extra and missing peaks. This release uses the existing shift and assignment models.
+
+## 0.11.1 · Automatic assignment of overlapping NMR peaks
+
+- **Adaptive** matching uses measured errors by HOSE level for ¹³C and a model for exchanging two competing ¹H assignments. **Distance only** retains the 0.11.0 result. Switch methods without releasing manual locks. The comparison CSV records both pairings.
+- Try **¹H overlap** or **¹³C overlap** in the demo. See the [NMR guide](NMR.md#review-overlapping-peaks) for examples and the `matching` API option.
+- At unchanged coverage, the [experimental comparison](test/nmr-0.11.1.md) found 323 additional compatible ¹³C assignments and 4 additional compatible ¹H assignments across two panels. The ¹H change was too small to establish a general improvement. The predicted shifts are unchanged.
+
+## 0.11.0 · Compare experimental ¹H and ¹³C NMR shifts
+
+- Choose **Ethyl acetate** in the **NMR** tab, open **Compare experimental shifts** and try the published CDCl₃ measurements. Paste your own peak centres or open a CSV or TXT file. Select a peak to find its atoms on the drawing.
+- Review suggested pairs, adjust the tolerance, lock or exclude a row, and export a comparison CSV. The table reports signed deviations, mean absolute error and root mean squared error in ppm.
+- Added `Chemica.compareNMR`, its named module export and comparison methods for the mounted panel. See the [NMR guide](NMR.md#compare-experimental-shifts). The prediction models and reference indexes are unchanged.
+- [Validation](test/nmr-0.11.0.md) covers published examples, 386 ¹H structures across two panels and 5,000 ¹³C structures. Competing shifts were the main source of wrong assignments. Review automatic matches before interpreting the errors.
+
+## 0.10.3 · Molecular alignment and experimental overlays
+
+- The **3D** tab fits predicted conformers or a supplied structure to a reference MOL or SDF. Try **Aspirin crystal** in the demo. Toggle the layers, inspect matched atoms and compare distances or angles.
+- Display heavy-atom RMSD per conformer, jump between the independently suggested shape and the closest match, or sort by RMSD. Export scores as CSV and the fitted prediction with its reference as a two-record SDF. Existing exports retain the original coordinates.
+- Added `Chemica.align3D`, `panel.compare3D`, `panel.getComparison` and `panel.clearComparison`. See the [3D guide](3D.md). Generation, ML ranking, NMR and ionization models are unchanged.
+- Checked 49,106 saved conformers against independent calculations. Two phosphorus–nitrogen rings needed a separate comparison using the same bond conventions. The [validation report](test/conformers-0.10.3.md) includes these differences and an additional 100-molecule Chromium check.
+
 ## 0.10.2 · Conformer search and ML ranking
 
 - Try **Octane** in the 3D tab. Automatic sampling now tries up to 10, 20, 32 or 50 candidates depending on size and flexibility. A timed-out search offers a five-candidate retry.
